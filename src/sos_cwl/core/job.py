@@ -5,7 +5,8 @@ cwltool, see docs/cwltool-hook-points.md):
 
     attach_tracing()           run              the whole job: the `job` record
                                _execute         its monitor_function gets the command's process: exit code, command
-                                                time, peak memory (`CommandMeasurement`)
+                                                time, peak memory (`CommandMeasurement`); replaces cwltool's memory
+                                                monitor where it samples
                                output_callback  cwltool's status
     attach_after_job_hooks()   collect_outputs  after the command: the `after_job` hooks
 """
@@ -13,6 +14,7 @@ cwltool, see docs/cwltool-hook-points.md):
 from __future__ import annotations
 
 import functools
+import logging
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
@@ -30,6 +32,8 @@ from .trace import TraceWriter, duration_ms, now_ns
 if TYPE_CHECKING:
     from cwltool.command_line_tool import CommandLineTool
     from cwltool.job import JobBase
+
+_logger = logging.getLogger("cwltool")
 
 
 class Hook(StrEnum):
@@ -79,11 +83,16 @@ class JobRun:
         )
 
     def _call_hooks(self, hook: Hook, extensions: Sequence[Extension], *args: Any) -> Verdict:
-        """Call `hook` of each extension (a `hook` record each); failed if any failed, for all their reasons."""
+        """Call `hook` of each extension (a `hook` record each); failed if any failed, for all their reasons. A hook
+        that raises fails too, and the other hooks still run."""
         verdicts = []
         for ext in extensions:
             with self.trace.timed("hook", extension=ext.name, hook=hook, step=self.step, job=self.job.name) as rec:
-                verdict = getattr(ext, hook)(self.ctx, *args)
+                try:
+                    verdict = getattr(ext, hook)(self.ctx, *args)
+                except Exception as exc:
+                    _logger.exception("[%s] %s of step %s raised", ext.name, hook, self.step)
+                    verdict = Verdict.fail(f"{ext.name}: {hook} raised {exc!r}")
                 rec["failed"] = verdict.failed
             verdicts.append(verdict)
         failed = [v for v in verdicts if v.failed]
@@ -108,7 +117,9 @@ class JobRun:
         t_start = now_ns()
         sampler = MemorySampler(sproc.pid) if self.sample_memory else None
         try:
-            if cwltool_monitor is not None:  # logs memory every second; for Docker, removes the cidfile
+            # Where we sample, cwltool's monitor (if any) would only sample memory again, once a second across all
+            # of the host's processes. Without, it is Docker's or Podman's: `stats`, and removing the cidfile.
+            if cwltool_monitor is not None and not sampler:
                 cwltool_monitor(sproc)
             sproc.wait()
         finally:
@@ -116,13 +127,17 @@ class JobRun:
             self.measured.exit_code = sproc.returncode
             if sampler:
                 self.measured.peak_memory_bytes = sampler.stop()
+        if self.measured.peak_memory_bytes is not None:  # the line cwltool's monitor logs
+            _logger.info(
+                "[job %s] Max memory used: %iMiB", self.job.name, round(self.measured.peak_memory_bytes / 2**20)
+            )
 
     def _collect_outputs(
         self, extensions: Sequence[Extension], collect: Callable[[str, int], Any], outdir: str, rcode: int
     ) -> Any:
         """Collect as cwltool does, then call each `after_job`; with None if collecting failed (e.g. outputs missing
-        after the command was killed), then raise that error. `_execute` calls this after the command exited, so the
-        measurement is complete: from here on the extensions see it."""
+        after the command was killed), then raise that error (a hook that raises does not replace it). `_execute`
+        calls this after the command exited, so the measurement is complete: from here on the extensions see it."""
         self.ctx.measured = self.measured
         try:
             outputs = collect(outdir, rcode)

@@ -17,7 +17,8 @@ WF = [str(CWL / "wf.cwl"), str(CWL / "job.yml")]
 
 
 class Recorder(Extension):
-    """Records every hook call; fails configure, a step's before/after hook, or close on request."""
+    """Records every hook call; fails configure, a step's before/after hook, or close on request, or raises in a
+    step's hook (`raise_in`: {(hook, step)})."""
 
     def __init__(
         self,
@@ -28,6 +29,7 @@ class Recorder(Extension):
         fail_before=(),
         fail_after=(),
         fail_close=False,
+        raise_in=(),
     ):
         self.name = name
         self._active = active
@@ -35,6 +37,7 @@ class Recorder(Extension):
         self.fail_before = set(fail_before)
         self.fail_after = set(fail_after)
         self.fail_close = fail_close
+        self.raise_in = set(raise_in)
         self.calls: list[tuple] = []
         self.resolved: list[str] = []  # content of File inputs, read through ctx.resolve
         self.measured: list = []  # ctx.measured in after_job
@@ -58,6 +61,8 @@ class Recorder(Extension):
         assert ctx.measured is None  # the command has not run yet
         ctx.record("seen", inputs=sorted(ctx.inputs))
         self.calls.append(("before", ctx.step, sorted(ctx.inputs)))
+        if ("before", ctx.step) in self.raise_in:
+            raise RuntimeError(f"before {ctx.step} raised")
         if "file" in ctx.inputs:
             self.resolved.append(Path(ctx.resolve(ctx.inputs["file"]["location"])).read_text())
         return Verdict.fail(f"before {ctx.step} failed") if ctx.step in self.fail_before else Verdict.ok()
@@ -65,6 +70,8 @@ class Recorder(Extension):
     def after_job(self, ctx, outputs):
         self.calls.append(("after", ctx.step, None if outputs is None else sorted(outputs)))
         self.measured.append(ctx.measured)
+        if ("after", ctx.step) in self.raise_in:
+            raise RuntimeError(f"after {ctx.step} raised")
         return Verdict.fail(f"after {ctx.step} failed") if ctx.step in self.fail_after else Verdict.ok()
 
     def close(self):
@@ -142,6 +149,27 @@ def test_after_job_without_outputs_when_collecting_fails(tmp_path):
     assert measured.exit_code == -9 and measured.command_ms > 0
     [job] = of(read_trace(trace), "job")
     assert job["status"] == "permanentFail" and job["exit_code"] == -9
+
+
+@pytest.mark.parametrize("hook", ["before", "after"])
+def test_a_raising_hook_fails_the_step_and_the_others_still_run(tmp_path, hook):
+    raising, other = Recorder(raise_in={(hook, "produce")}), Recorder("other")
+    rc, records = run(tmp_path, raising, other)
+    assert rc == 1
+    assert ("produce", ["text"]) in other.hooks("before")
+    assert (hook != "after") or ("produce", ["out"]) in other.hooks("after")
+    failed = {(r["extension"], r["hook"]) for r in of(records, "hook") if r["step"] == "produce" and r["failed"]}
+    assert failed == {("recorder", f"{hook}_job")}
+
+
+def test_a_raising_hook_does_not_replace_the_collection_error(tmp_path, caplog):
+    raising, other = Recorder(raise_in={("after", "killed.cwl")}), Recorder("other")
+    args = ["--no-container", "--outdir", str(tmp_path / "out")]
+    rc = runner.main([*args, str(CWL / "killed.cwl")], extensions=[raising, other])
+    assert rc == 1
+    assert other.hooks("after") == [("killed.cwl", None)]
+    job_errors = [r.getMessage() for r in caplog.records if "Job error" in r.getMessage()]
+    assert job_errors and all("out.txt" in m and "raised" not in m for m in job_errors)
 
 
 def test_inactive_extension_gets_no_job_hooks(tmp_path):

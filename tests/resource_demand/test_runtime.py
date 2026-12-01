@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import gc
 import json
 
 import pytest
 from rdflib import Namespace
 
 from sos_cwl.core import runner
+from sos_cwl.core.extension import Extension, Verdict
 from sos_cwl.extensions.resource_demand import ResourceDemandExtension
 from sos_cwl.extensions.resource_demand.annotations import Port, Variable
 from sos_cwl.extensions.resource_demand.measures import DirectMeasure
@@ -52,6 +54,24 @@ def test_generic_measures_are_taken(tmp_path):
     assert record["job"] == job["job"]
     assert record["measured"] == {k: job[k] for k in ("exit_code", "command_ms", "peak_memory_bytes")}
     assert record["measured"]["exit_code"] == 0 and record["measured"]["peak_memory_bytes"] > 0
+
+
+class Rejecting(Extension):
+    name = "rejecting"
+    active = True
+
+    def before_job(self, ctx):
+        return Verdict.fail("rejected")
+
+
+def test_no_variables_are_kept_of_a_job_that_never_ran(tmp_path):
+    """Another extension rejected it after its variables were measured: no after_job, no record, nothing kept."""
+    ext = ResourceDemandExtension()
+    args = ["--quiet", "--no-container", "--outdir", str(tmp_path / "out"), "--trace", str(tmp_path / "t.jsonl")]
+    args += ["--resource-demand", "log", str(EXAMPLES / "concat.cwl"), str(EXAMPLES / "jobs" / "concat.yml")]
+    assert runner.main(args, extensions=[ext, Rejecting()]) == 1
+    gc.collect()  # cwltool's job and the core's wrappers refer to each other
+    assert not ext.variables
 
 
 def test_workflow_steps_and_unmeasured_variables(tmp_path):

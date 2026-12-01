@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from enum import StrEnum
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from cwltool.command_line_tool import CommandLineTool
 from cwltool.context import RuntimeContext
@@ -49,7 +50,9 @@ class ResourceDemandExtension(Extension):
     def __init__(self) -> None:
         self.tools: dict[str, ToolAnnotation] = {}  # tool id -> annotation, annotated tools only
         self.prober: probes.Prober | None = None  # with --resource-demand-probes
-        self.variables: dict[str, dict[str, Any]] = {}  # job name -> its variables, from before_job to after_job
+        # job -> its variables, from before_job to after_job. Weak: after_job does not run for every job
+        # (another extension rejected it, or its command could not be started); then the entry goes with the job.
+        self.variables: WeakKeyDictionary[JobContext, dict[str, Any]] = WeakKeyDictionary()
 
     # ---- runtime
     def add_arguments(self, group: argparse._ArgumentGroup) -> None:
@@ -94,7 +97,7 @@ class ResourceDemandExtension(Extension):
         ann = self.tools.get(ctx.tool.tool["id"])
         if ann is None:
             return Verdict.ok()
-        self.variables[ctx.name] = {symbol: self.variable(ann, var, ctx) for symbol, var in ann.variables.items()}
+        self.variables[ctx] = {symbol: self.variable(ann, var, ctx) for symbol, var in ann.variables.items()}
         return Verdict.ok()
 
     def after_job(self, ctx: JobContext, outputs: Mapping[str, Any] | None) -> Verdict:
@@ -106,7 +109,7 @@ class ResourceDemandExtension(Extension):
             "demand",
             tool=ann.tool_id,
             source=ann.demand_source,
-            variables=self.variables.pop(ctx.name),
+            variables=self.variables.pop(ctx),
             demands={res: [[asdict(f) for f in term] for term in terms] for res, terms in ann.demands.items()},
             measured=asdict(ctx.measured),
         )

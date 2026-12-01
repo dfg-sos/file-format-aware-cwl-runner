@@ -68,7 +68,7 @@ under `[project.entry-points."sos_cwl.extensions"]`:
 | `on_tool(tool)` | every CommandLineTool cwltool constructs (load time) |
 | `before_job(ctx) -> Verdict` | before a job's command; `Verdict.fail(...)` ends the step `permanentFail` without running it |
 | `after_job(ctx, outputs) -> Verdict` | after its command ran, with its outputs, or `None` if collecting them failed (e.g. a killed command left none; the step fails anyway); `ctx.measured` holds what was measured of the command (`CommandMeasurement`: exit code, command time, peak memory; `None` without `--trace`, and in `before_job`); `Verdict.fail(...)` fails the step |
-| `active` | only active extensions get the job hooks, so an inactive one costs nothing at run time |
+| `active` | only active extensions get the job hooks, so an inactive one costs nothing at run time; a job hook that raises fails the step like `Verdict.fail` (logged with its traceback), and the other extensions' hooks still run |
 | `close()` | after the run |
 | `add_lint_arguments(group)`, `lint(document, args) -> LintResult` | `sos-cwl-lint` |
 
