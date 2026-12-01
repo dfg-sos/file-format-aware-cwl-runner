@@ -34,11 +34,15 @@ The core writes:
 | `record` | Fields |
 |---|---|
 | `run` | wall_time, versions (cwltool, cwl-utils, schema-salad, and each extension's distribution with its requirements), python, host, platform, machine, processor, cpu_count, extensions, arguments (the core's and every extension's, not cwltool's) |
-| `job` | step, job, t_start, t_end (ns, monotonic), duration_ms: the whole job as cwltool runs it (staging, for containers image pull and start-up, the command, collecting outputs including the `after_job` hooks; `before_job` hooks run before it) |
+| `job` | step, job, t_start, t_end (ns, monotonic), duration_ms: the whole job as cwltool runs it (staging, for containers image pull and start-up, the command, collecting outputs including the `after_job` hooks; `before_job` hooks run before it); exit_code (of the command; `null` if none ran, negative if killed by that signal), status (cwltool's: `success`, `permanentFail`, ...), command_ms (from starting the command to its exit, container start-up included), peak_memory_bytes (see below; `null` if not sampled) |
 | `hook` | extension, hook (`before_job`/`after_job`), step, job, failed, t_start, t_end, duration_ms: one extension hook for one job |
 | `cached` | step (a `--cachedir` hit; no hooks run) |
 
 The extensions add their own observations (`check`, `skip`; `demand`), see their docs.
+
+`peak_memory_bytes` is the peak of the summed resident memory of the command's process tree, sampled every 20 ms:
+it covers multi-process tools, misses shorter peaks. Containers of a Docker or Podman daemon are not in that tree;
+for them it is `null`.
 
 ## Layout
 ```
@@ -63,14 +67,14 @@ under `[project.entry-points."sos_cwl.extensions"]`:
 | `add_arguments(group)`, `configure(args)` | building and parsing cwltool's arguments; the core creates the group, titled `title` (or `name`), and records its arguments in the trace; `configure` raises `UsageError` for invalid combinations |
 | `on_tool(tool)` | every CommandLineTool cwltool constructs (load time) |
 | `before_job(ctx) -> Verdict` | before a job's command; `Verdict.fail(...)` ends the step `permanentFail` without running it |
-| `after_job(ctx, outputs) -> Verdict` | after its outputs are collected (only if `wants_outputs`); `Verdict.fail(...)` fails the step |
+| `after_job(ctx, outputs) -> Verdict` | after its command ran, with its outputs, or `None` if collecting them failed (e.g. a killed command left none; the step fails anyway); `ctx.measured` holds what was measured of the command (`CommandMeasurement`: exit code, command time, peak memory; `None` without `--trace`, and in `before_job`); `Verdict.fail(...)` fails the step |
 | `active` | only active extensions get the job hooks, so an inactive one costs nothing at run time |
 | `close()` | after the run |
 | `add_lint_arguments(group)`, `lint(document, args) -> LintResult` | `sos-cwl-lint` |
 
 `ctx` ([`JobContext`](src/sos_cwl/core/extension.py)) gives the step and job name, the bound inputs,
-the tool, `resolve(location)` for host paths of staged files and `record(kind, **fields)` to add an
-observation of the job to the run trace (a no-op without `--trace`).
+the tool, `measured` (in `after_job`, see above), `resolve(location)` for host paths of staged files and
+`record(kind, **fields)` to add an observation of the job to the run trace (a no-op without `--trace`).
 
 ## Tests
 ```sh

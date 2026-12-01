@@ -79,15 +79,18 @@ Probes are checked against their [contract](#probes) by loading them. Malformed 
 ```sh
 uv run sos-cwl-runner --trace run.jsonl --resource-demand log tests/resource_demand/cwl/concat.cwl tests/resource_demand/cwl/jobs/concat.yml
 ```
-- `--resource-demand log` (needs `--trace`) adds a `demand` record per job of an annotated tool;
+- `--resource-demand log` (needs `--trace`) adds a `demand` record per job of an annotated tool, after its
+  command ran (also when it failed or was killed);
   `off` (the default) does not read the annotations. A job is never changed.
 - `--resource-demand-probes` also runs the probes of derived measures; without, their value is `null`.
 
 | `record` | Fields |
 |---|---|
-| `demand` | step, job, tool, source (`hints`/`requirements`), variables (`{symbol: {port, measure, value}}`, probed ones also `probe_ms` and `error`), demands (`{ram\|time: [[{variable, complexity}, ...], ...]}`) |
+| `demand` | step, job, tool, source (`hints`/`requirements`), variables (`{symbol: {port, measure, value}}`, probed ones also `probe_ms` and `error`), demands (`{ram\|time: [[{variable, complexity}, ...], ...]}`), measured (`{exit_code, command_ms, peak_memory_bytes}`, as in the `job` record) |
 
-With the `job` record of the same `job` it forms one sample for fitting the coefficients.
+Each is one sample for fitting the coefficients: the variables, measured before the job, and the measured time
+(`command_ms`) and RAM (`peak_memory_bytes`). Killed commands are samples too: their `exit_code` is negative
+(`-9` for SIGKILL, as by the OOM killer).
 
 ## Probes
 A probe computes a derived measure: `{symbol: c, measure: rd:DerivedMeasure, probe: probes/cloud-fraction.cwl}`
@@ -112,3 +115,4 @@ holds the rd release and `eo-formats.owl`, which the examples name in `$schemas`
 - A probe has no time limit, and its input's format is not checked.
 - Big O shorthand (`rd:timeDemand: "O(n * d)"`); only the structured form.
 - Output sizes as demands, to chain estimates along a workflow.
+- The memory of jobs in containers of a Docker or Podman daemon: `peak_memory_bytes` is `null`.

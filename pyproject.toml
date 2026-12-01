@@ -12,6 +12,7 @@ dependencies = [
     "rdflib>=7.1",
     "pyshacl>=0.30",
     "packaging>=24",
+    "psutil>=5.9",
 ]
 
 [project.scripts]
