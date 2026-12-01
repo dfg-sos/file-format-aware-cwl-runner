@@ -6,7 +6,9 @@ An extension subclasses `Extension` and overrides what it needs. The core calls,
     configure(args)                      after parsing; set up clients, policies, ...
     on_tool(tool)                        for every CommandLineTool cwltool constructs (load time)
     before_job(ctx) -> Verdict           for every job, before its command runs
-    after_job(ctx, outputs) -> Verdict   for every job, after its outputs are collected (if `wants_outputs`)
+    after_job(ctx, outputs) -> Verdict   for every job, after its command ran; outputs are
+                                         None if collecting them failed (the step fails anyway); `ctx.measured`
+                                         holds what was measured of the command (with --trace)
     close()                              when cwltool is done
 
 and, for `sos-cwl-lint`, `add_lint_arguments(group)` and `lint(document, args)`.
@@ -28,24 +30,37 @@ import argparse
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from .files import default_resolve
-from .trace import Trace
+from .trace import TraceWriter
 
 if TYPE_CHECKING:
     from cwltool.command_line_tool import CommandLineTool
     from cwltool.job import JobBase
 
+EXTENSION_ENTRY_POINTS = "sos_cwl.extensions"  # where installed extensions register their class (see pyproject.toml)
+
+
+@dataclass
+class CommandMeasurement:
+    """What was measured of a job's command (with --trace), for `after_job`; also in the `job` record."""
+
+    exit_code: int | None = None  # None: no command ran; negative: killed by that signal (as Popen)
+    command_ms: float | None = None  # from starting the command to its exit, container start-up included
+    peak_memory_bytes: int | None = None  # None: not sampled (containers of a Docker or Podman daemon)
+
 
 @dataclass
 class JobContext:
-    """One cwltool job, as an extension sees it."""
+    """One cwltool job, as an extension sees it; the core creates it for the job hooks."""
 
     tool: CommandLineTool
     job: JobBase
     step: str  # workflow step id (or the tool's id when run directly)
-    _trace: Trace = field(repr=False)  # core-internal; extensions use record()
+    _trace: TraceWriter = field(repr=False)  # core-internal; extensions use record()
+    measured: CommandMeasurement | None = None  # set once the command exited (in after_job), with --trace
 
     @property
     def name(self) -> str:
@@ -116,6 +131,11 @@ class Extension:
     name: ClassVar[str]  # short id, used in `--extension` and the run trace
     title: ClassVar[str] = ""  # argument group title (default: `name`)
 
+    @classmethod
+    def load_installed(cls) -> list[Extension]:
+        """One instance of every installed extension (see `EXTENSION_ENTRY_POINTS`), in entry point name order."""
+        return [ep.load()() for ep in sorted(entry_points(group=EXTENSION_ENTRY_POINTS), key=lambda ep: ep.name)]
+
     @property
     def group_title(self) -> str:
         return self.title or self.name
@@ -131,17 +151,13 @@ class Extension:
     def active(self) -> bool:
         return True
 
-    @property
-    def wants_outputs(self) -> bool:
-        return False
-
     def on_tool(self, tool: CommandLineTool) -> None:
         pass
 
     def before_job(self, ctx: JobContext) -> Verdict:
         return Verdict.ok()
 
-    def after_job(self, ctx: JobContext, outputs: Mapping[str, Any]) -> Verdict:
+    def after_job(self, ctx: JobContext, outputs: Mapping[str, Any] | None) -> Verdict:
         return Verdict.ok()
 
     def close(self) -> None:

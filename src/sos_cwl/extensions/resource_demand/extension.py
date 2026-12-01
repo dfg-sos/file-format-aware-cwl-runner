@@ -3,17 +3,18 @@
 Design time (`sos-cwl-lint`): read the annotations of every CommandLineTool, validate them with
 the SHACL shapes (`shapes.ttl`) against the SOS vocabularies, and show each demand in Big O notation.
 
-Run time (`--resource-demand log`, needs `--trace`): for every job of an annotated tool, add a
-`demand` record to the run trace with the annotated demands and the values of the complexity variables that can be
-measured from the job's inputs; with `--resource-demand-probes` also derived measures, by running their probes.
-Together with the `job` record of the same job these are the samples an estimator fits its coefficients to. Nothing
-is changed in the job.
+Run time (`--resource-demand log`, needs `--trace`): for every job of an annotated tool, measure the complexity
+variables that can be measured from the job's inputs before it runs (with `--resource-demand-probes` also derived
+measures, by running their probes); after its command ran, add a `demand` record to the run trace with the
+annotated demands, the variables and what was measured of the command (time, peak memory). These are the samples an
+estimator fits its coefficients to, also of killed commands. Nothing is changed in the job.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+from collections.abc import Mapping
 from dataclasses import asdict
 from enum import StrEnum
 from typing import Any
@@ -48,6 +49,7 @@ class ResourceDemandExtension(Extension):
     def __init__(self) -> None:
         self.tools: dict[str, ToolAnnotation] = {}  # tool id -> annotation, annotated tools only
         self.prober: probes.Prober | None = None  # with --resource-demand-probes
+        self.variables: dict[str, dict[str, Any]] = {}  # job name -> its variables, from before_job to after_job
 
     # ---- runtime
     def add_arguments(self, group: argparse._ArgumentGroup) -> None:
@@ -92,13 +94,21 @@ class ResourceDemandExtension(Extension):
         ann = self.tools.get(ctx.tool.tool["id"])
         if ann is None:
             return Verdict.ok()
-        variables = {symbol: self.variable(ann, var, ctx) for symbol, var in ann.variables.items()}
+        self.variables[ctx.name] = {symbol: self.variable(ann, var, ctx) for symbol, var in ann.variables.items()}
+        return Verdict.ok()
+
+    def after_job(self, ctx: JobContext, outputs: Mapping[str, Any] | None) -> Verdict:
+        ann = self.tools.get(ctx.tool.tool["id"])
+        if ann is None:
+            return Verdict.ok()
+        assert ctx.measured is not None  # --resource-demand log needs --trace
         ctx.record(
             "demand",
             tool=ann.tool_id,
             source=ann.demand_source,
-            variables=variables,
+            variables=self.variables.pop(ctx.name),
             demands={res: [[asdict(f) for f in term] for term in terms] for res, terms in ann.demands.items()},
+            measured=asdict(ctx.measured),
         )
         return Verdict.ok()
 

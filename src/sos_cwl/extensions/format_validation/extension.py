@@ -106,10 +106,6 @@ class FormatValidationExtension(Extension):
         # With --format-validation off no job is touched, so timings stay comparable with plain cwltool.
         return self.policy.enabled
 
-    @property
-    def wants_outputs(self) -> bool:
-        return Phase.POST in self.phases
-
     def before_job(self, ctx: JobContext) -> Verdict:
         if Phase.PRE not in self.phases:
             return Verdict.ok()
@@ -120,7 +116,9 @@ class FormatValidationExtension(Extension):
                 fatal += self.check_port(ctx, port, ctx.inputs[name], Phase.PRE, ctx.resolve)
         return Verdict.fail(*fatal) if fatal else Verdict.ok()
 
-    def after_job(self, ctx: JobContext, outputs: Mapping[str, Any]) -> Verdict:
+    def after_job(self, ctx: JobContext, outputs: Mapping[str, Any] | None) -> Verdict:
+        if Phase.POST not in self.phases or outputs is None:  # None: not collected; the step fails anyway
+            return Verdict.ok()
         fatal: list[str] = []
         for port in ctx.tool.tool["outputs"]:
             name = shortname(port["id"])
