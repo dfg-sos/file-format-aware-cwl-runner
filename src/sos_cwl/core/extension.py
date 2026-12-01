@@ -17,7 +17,8 @@ The core creates one argument group per extension, titled `title` (or `name`), a
 `add_arguments` and `add_lint_arguments`.
 
 `Verdict.fail(...)` from `before_job` ends the step `permanentFail` without running its command;
-from `after_job` it fails the step after the command ran. Only `active` extensions are called per
+from `after_job` it fails the step after the command ran. A hook that raises fails the step the same way (logged
+with its traceback); the other extensions' hooks still run. Only `active` extensions are called per
 job, so an inactive extension costs nothing at run time.
 
 The core records the run itself (environment, versions, every extension's arguments, command and hook durations);
@@ -52,9 +53,10 @@ class CommandMeasurement:
     peak_memory_bytes: int | None = None  # None: not sampled (containers of a Docker or Podman daemon)
 
 
-@dataclass
+@dataclass(eq=False)
 class JobContext:
-    """One cwltool job, as an extension sees it; the core creates it for the job hooks."""
+    """One cwltool job, as an extension sees it; the core creates one per job, for all its hooks. Compares and
+    hashes by identity, so an extension can key what it keeps of a job on it."""
 
     tool: CommandLineTool
     job: JobBase
