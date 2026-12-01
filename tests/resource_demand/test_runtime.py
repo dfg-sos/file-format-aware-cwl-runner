@@ -47,9 +47,11 @@ def test_generic_measures_are_taken(tmp_path):
     assert record["demands"]["time"] == [
         [{"variable": "k", "complexity": str(RD.Linear)}, {"variable": "b", "complexity": str(RD.Linear)}]
     ]
-    # The sample an estimator fits to: measured variables and the main command's duration, by job.
-    [main] = [r for r in records if r["record"] == "job"]
-    assert main["job"] == record["job"]
+    # The sample an estimator fits to: the variables and what was measured of the command.
+    [job] = [r for r in records if r["record"] == "job"]
+    assert record["job"] == job["job"]
+    assert record["measured"] == {k: job[k] for k in ("exit_code", "command_ms", "peak_memory_bytes")}
+    assert record["measured"]["exit_code"] == 0 and record["measured"]["peak_memory_bytes"] > 0
 
 
 def test_workflow_steps_and_unmeasured_variables(tmp_path):

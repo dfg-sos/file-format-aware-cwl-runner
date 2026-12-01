@@ -8,11 +8,10 @@ import sys
 from collections.abc import Sequence
 
 from .extension import Extension, Severity
-from .runner import load_extensions
 
 
 def main(argv: Sequence[str] | None = None, extensions: Sequence[Extension] | None = None) -> int:
-    extensions = load_extensions() if extensions is None else list(extensions)
+    extensions = Extension.load_installed() if extensions is None else list(extensions)
     names = [ext.name for ext in extensions]
     parser = argparse.ArgumentParser(prog="sos-cwl-lint", description=__doc__)
     parser.add_argument("documents", nargs="+", help="CWL tools or workflows")

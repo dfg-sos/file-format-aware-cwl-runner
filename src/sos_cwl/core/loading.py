@@ -1,4 +1,5 @@
-"""Load a CWL document with cwltool, outside a run (for design-time checks), and read its prefixed names."""
+"""Load a CWL document with cwltool outside a run (for design-time checks), and read a process's prefixed names
+(also at run time)."""
 
 from __future__ import annotations
 

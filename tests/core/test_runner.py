@@ -10,7 +10,7 @@ import pytest
 from packaging.requirements import Requirement
 
 from sos_cwl.core import runner
-from sos_cwl.core.extension import Extension, UsageError, Verdict
+from sos_cwl.core.extension import EXTENSION_ENTRY_POINTS, Extension, UsageError, Verdict
 
 CWL = Path(__file__).parent / "cwl"
 WF = [str(CWL / "wf.cwl"), str(CWL / "job.yml")]
@@ -24,7 +24,6 @@ class Recorder(Extension):
         name="recorder",
         *,
         active=True,
-        wants_outputs=True,
         fail_configure=False,
         fail_before=(),
         fail_after=(),
@@ -32,13 +31,13 @@ class Recorder(Extension):
     ):
         self.name = name
         self._active = active
-        self._wants_outputs = wants_outputs
         self.fail_configure = fail_configure
         self.fail_before = set(fail_before)
         self.fail_after = set(fail_after)
         self.fail_close = fail_close
         self.calls: list[tuple] = []
         self.resolved: list[str] = []  # content of File inputs, read through ctx.resolve
+        self.measured: list = []  # ctx.measured in after_job
 
     def add_arguments(self, group):
         group.add_argument(f"--{self.name}-level", dest=f"{self.name}_level", default="low")
@@ -52,14 +51,11 @@ class Recorder(Extension):
     def active(self):
         return self._active
 
-    @property
-    def wants_outputs(self):
-        return self._wants_outputs
-
     def on_tool(self, tool):
         self.calls.append(("tool", Path(tool.tool["id"]).name))
 
     def before_job(self, ctx):
+        assert ctx.measured is None  # the command has not run yet
         ctx.record("seen", inputs=sorted(ctx.inputs))
         self.calls.append(("before", ctx.step, sorted(ctx.inputs)))
         if "file" in ctx.inputs:
@@ -67,7 +63,8 @@ class Recorder(Extension):
         return Verdict.fail(f"before {ctx.step} failed") if ctx.step in self.fail_before else Verdict.ok()
 
     def after_job(self, ctx, outputs):
-        self.calls.append(("after", ctx.step, sorted(outputs)))
+        self.calls.append(("after", ctx.step, None if outputs is None else sorted(outputs)))
+        self.measured.append(ctx.measured)
         return Verdict.fail(f"after {ctx.step} failed") if ctx.step in self.fail_after else Verdict.ok()
 
     def close(self):
@@ -132,19 +129,27 @@ def test_after_job_failure_fails_the_step(tmp_path):
     assert ext.hooks("before") == [("produce", ["text"])]
 
 
+def test_after_job_without_outputs_when_collecting_fails(tmp_path):
+    """A killed command left no output: after_job still runs, with None, and sees what was measured."""
+    ext = Recorder()
+    trace = tmp_path / "t.jsonl"
+    args = ["--quiet", "--no-container", "--outdir", str(tmp_path / "out"), "--trace", str(trace)]
+    rc = runner.main([*args, str(CWL / "killed.cwl")], extensions=[ext])
+    assert rc == 1
+    [(_, outputs)] = ext.hooks("after")
+    assert outputs is None
+    [measured] = ext.measured
+    assert measured.exit_code == -9 and measured.command_ms > 0
+    [job] = of(read_trace(trace), "job")
+    assert job["status"] == "permanentFail" and job["exit_code"] == -9
+
+
 def test_inactive_extension_gets_no_job_hooks(tmp_path):
     ext = Recorder(active=False, fail_before={"produce"})
     rc, _ = run(tmp_path, ext)
     assert rc == 0
     assert len(ext.hooks("tool")) == 2  # load-time hook still runs
     assert ext.hooks("before") == ext.hooks("after") == []
-
-
-def test_after_job_only_when_wanted(tmp_path):
-    ext = Recorder(wants_outputs=False)
-    assert run(tmp_path, ext)[0] == 0
-    assert len(ext.hooks("before")) == 2
-    assert ext.hooks("after") == []
 
 
 def test_every_extension_is_asked(tmp_path):
@@ -170,7 +175,11 @@ def test_trace_records_the_run(tmp_path):
     assert all(r["run_id"] == "r1" for r in records)
     assert run_record["extensions"] == ["recorder"]
     # the core records the arguments of its own and of every extension's group, nothing of cwltool's
-    assert run_record["arguments"] == {"trace": str(tmp_path / "t.jsonl"), "run_id": "r1", "recorder_level": "low"}
+    assert run_record["arguments"] == {
+        "trace": str(tmp_path / "t.jsonl"),
+        "run_id": "r1",
+        "recorder_level": "low",
+    }
     assert run_record["versions"]["cwltool"] == version("cwltool")
     jobs = of(records, "job")
     assert [r["step"] for r in jobs] == ["produce", "consume"]
@@ -207,7 +216,7 @@ def test_without_extensions_it_is_plain_cwltool_and_jobs_are_still_timed(tmp_pat
 
 def test_versions_of_the_core_and_of_installed_extensions():
     assert set(runner.package_versions([Recorder()])) == set(runner.CORE_PACKAGES)  # not installed: core only
-    versions = runner.package_versions(runner.load_extensions())
+    versions = runner.package_versions(Extension.load_installed())
     assert versions["cwltool"] == version("cwltool")
     dist = distribution("sos-cwl-runner")  # ships the installed extensions
     requirements = {r.name for r in map(Requirement, dist.requires or []) if r.marker is None}
@@ -215,7 +224,7 @@ def test_versions_of_the_core_and_of_installed_extensions():
 
 
 def test_installed_extensions_are_found_in_entry_point_name_order():
-    found = runner.load_extensions()
+    found = Extension.load_installed()
     assert all(isinstance(e, Extension) for e in found)
-    eps = sorted(entry_points(group=runner.ENTRY_POINT_GROUP), key=lambda ep: ep.name)
+    eps = sorted(entry_points(group=EXTENSION_ENTRY_POINTS), key=lambda ep: ep.name)
     assert eps and [type(e) for e in found] == [ep.load() for ep in eps]
