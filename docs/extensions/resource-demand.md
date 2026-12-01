@@ -89,8 +89,11 @@ uv run sos-cwl-runner --trace run.jsonl --resource-demand log tests/resource_dem
 | `demand` | step, job, tool, source (`hints`/`requirements`), variables (`{symbol: {port, measure, value}}`, probed ones also `probe_ms` and `error`), demands (`{ram\|time: [[{variable, complexity}, ...], ...]}`), measured (`{exit_code, command_ms, peak_memory_bytes}`, as in the `job` record) |
 
 Each is one sample for fitting the coefficients: the variables, measured before the job, and the measured time
-(`command_ms`) and RAM (`peak_memory_bytes`). Killed commands are samples too: their `exit_code` is negative
-(`-9` for SIGKILL, as by the OOM killer).
+(`command_ms`) and RAM (`peak_memory_bytes`). Killed commands are samples too. Their `exit_code` is the raw code
+of the command cwltool starts, so how a kill shows depends on the runtime: for a local job it is the negative
+signal (`-9` for SIGKILL, as by the OOM killer); a container client exits normally and reports `128 + signal`
+(`137` from `docker run`). Deciding what counts as a memory kill is left to the analysis. A kill of the runner
+itself (e.g. by a batch system's memory limit) leaves no record.
 
 ## Probes
 A probe computes a derived measure: `{symbol: c, measure: rd:DerivedMeasure, probe: probes/cloud-fraction.cwl}`
