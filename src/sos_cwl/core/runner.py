@@ -19,19 +19,12 @@ from cwltool.argparser import arg_parser
 from cwltool.context import LoadingContext
 from packaging.requirements import Requirement
 
-from .extension import Extension, UsageError
+from .extension import EXTENSION_ENTRY_POINTS, Extension, UsageError
 from .tool import Runtime
-from .trace import RunInfo, Trace
-
-ENTRY_POINT_GROUP = "sos_cwl.extensions"
+from .trace import RunInfo, TraceWriter
 
 # The core's own dependencies; each extension's distribution and its requirements are added at run time.
 CORE_PACKAGES = ("cwltool", "cwl-utils", "schema-salad")
-
-
-def load_extensions() -> list[Extension]:
-    """One instance of every installed extension, in entry point name order."""
-    return [ep.load()() for ep in sorted(entry_points(group=ENTRY_POINT_GROUP), key=lambda ep: ep.name)]
 
 
 def parse_args(argv: Sequence[str], extensions: Sequence[Extension]) -> tuple[argparse.Namespace, list[str]]:
@@ -44,8 +37,8 @@ def parse_args(argv: Sequence[str], extensions: Sequence[Extension]) -> tuple[ar
         "--trace",
         metavar="FILE.jsonl",
         default=None,
-        help="Append a trace of the run: environment, arguments, job and hook durations, and the extensions' "
-        "observations (one JSON object per line).",
+        help="Append a trace of the run: environment, arguments, how each job ran (durations, exit code, peak "
+        "memory), hook durations and the extensions' observations (one JSON object per line).",
     )
     core.add_argument("--run-id", default=None, help="Run id written to every trace record (default: random).")
     groups = [core]
@@ -71,7 +64,7 @@ def package_versions(extensions: Sequence[Extension]) -> dict[str, str | None]:
     """The core's packages, plus every extension's distribution and its requirements."""
     names = list(CORE_PACKAGES)
     classes = {type(ext) for ext in extensions}
-    for ep in entry_points(group=ENTRY_POINT_GROUP):
+    for ep in entry_points(group=EXTENSION_ENTRY_POINTS):
         if ep.dist is not None and ep.load() in classes:
             names.append(ep.dist.name)
             requirements = [Requirement(r) for r in ep.dist.requires or []]
@@ -86,14 +79,14 @@ def package_versions(extensions: Sequence[Extension]) -> dict[str, str | None]:
 
 
 def main(argv: Sequence[str] | None = None, extensions: Sequence[Extension] | None = None) -> int:
-    extensions = load_extensions() if extensions is None else list(extensions)
+    extensions = Extension.load_installed() if extensions is None else list(extensions)
     args, recorded = parse_args(sys.argv[1:] if argv is None else argv, extensions)
     run = RunInfo(
         versions=package_versions(extensions),
         extensions=[ext.name for ext in extensions],
         arguments={dest: getattr(args, dest) for dest in recorded},
     )
-    trace = Trace(args.trace, run, args.run_id)
+    trace = TraceWriter(args.trace, run, args.run_id)
     with contextlib.ExitStack() as cleanup:  # closes in reverse: every extension, then the trace
         cleanup.callback(trace.close)
         for ext in extensions:
