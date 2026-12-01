@@ -1,4 +1,5 @@
 import json
+import logging
 import subprocess
 import sys
 from pathlib import Path
@@ -103,17 +104,31 @@ def test_proc_and_psutil_agree():
         child.wait()
 
 
+def traced(job_class, runtime_context, run_info):
+    """A JobRun with tracing attached, of a job not built by cwltool."""
+    job = job_class.__new__(job_class)
+    job.name = "j"
+    job.output_callback = None
+    run = JobRun(None, job, "s", TraceWriter(None, run_info))
+    run.attach_tracing(runtime_context)
+    return run
+
+
 def test_no_memory_samples_of_daemon_containers(run_info):
     """Their processes are not in the tree of the process cwltool starts (udocker's are)."""
-    trace = TraceWriter(None, run_info)
+    assert traced(CommandLineJob, RuntimeContext(), run_info).sample_memory
+    assert not traced(DockerCommandLineJob, RuntimeContext(), run_info).sample_memory
+    udocker = RuntimeContext({"user_space_docker_cmd": "udocker"})
+    assert traced(DockerCommandLineJob, udocker, run_info).sample_memory
 
-    def samples(job_class, runtime_context):
-        job = job_class.__new__(job_class)
-        job.output_callback = None
-        run = JobRun(None, job, "s", trace)
-        run.attach_tracing(runtime_context)
-        return run.sample_memory
 
-    assert samples(CommandLineJob, RuntimeContext())
-    assert not samples(DockerCommandLineJob, RuntimeContext())
-    assert samples(DockerCommandLineJob, RuntimeContext({"user_space_docker_cmd": "udocker"}))
+@pytest.mark.parametrize(("job_class", "sampled"), [(CommandLineJob, True), (DockerCommandLineJob, False)])
+def test_cwltool_monitor_only_where_we_do_not_sample(run_info, caplog, job_class, sampled):
+    """Where we sample, cwltool's monitor would only sample again; Docker's also removes the cidfile."""
+    run = traced(job_class, RuntimeContext(), run_info)
+    monitored = []
+    with caplog.at_level(logging.INFO, logger="cwltool"):
+        run._monitor(monitored.append, subprocess.Popen(["sleep", "0.1"]))
+    assert bool(monitored) is not sampled
+    assert run.measured.exit_code == 0
+    assert ("Max memory used" in caplog.text) is sampled  # the line cwltool's monitor logs
