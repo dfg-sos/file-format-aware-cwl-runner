@@ -19,7 +19,7 @@ The core creates one argument group per extension, titled `title` (or `name`), a
 `Verdict.fail(...)` from `before_job` ends the step `permanentFail` without running its command;
 from `after_job` it fails the step after the command ran. A hook that raises fails the step the same way (logged
 with its traceback); the other extensions' hooks still run. Only `active` extensions are called per
-job, so an inactive extension costs nothing at run time.
+job, so an inactive extension costs nothing at run time; an extension is inactive unless it says otherwise.
 
 The core records the run itself (environment, versions, every extension's arguments, command and hook durations);
 an extension adds its own observations of a job with `ctx.record(...)`, or `with ctx.timed(...)` for timed ones.
@@ -160,7 +160,8 @@ class Extension:
 
     @property
     def active(self) -> bool:
-        return True
+        """Whether the job hooks are called; off unless the extension turns it on (e.g. by one of its flags)."""
+        return False
 
     def on_tool(self, tool: CommandLineTool) -> None:
         pass
