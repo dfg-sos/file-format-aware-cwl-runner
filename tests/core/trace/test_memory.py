@@ -1,6 +1,7 @@
 """The memory of a process tree, and the sampler process."""
 
 import logging
+import resource
 import subprocess
 import sys
 import threading
@@ -11,29 +12,15 @@ import pytest
 from sos_cwl.core.trace import MemorySampler, memory
 
 MIB = 2**20
-needs_proc = pytest.mark.skipif(
-    memory.tree_memory is not memory.tree_memory_proc, reason="needs /proc/<pid>/task/*/children"
-)
-
-
-@needs_proc
-def test_proc_and_psutil_agree():
-    """On a sleeping tree (sh -> python3 holding 100 MiB), whose memory does not change between the two calls."""
-    grandchild = "import time; x = b'x' * 100 * 2**20; print(flush=True); time.sleep(10)"
-    child = subprocess.Popen(["sh", "-c", f'{sys.executable} -c "{grandchild}"; true'], stdout=subprocess.PIPE)
-    try:  # `; true` keeps sh from exec-ing python
-        child.stdout.readline()  # allocated
-        assert memory.tree_memory_proc(child.pid) == memory.tree_memory_psutil(child.pid) > 100 * MIB
-    finally:
-        child.kill()
-        child.wait()
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="memory is measured on Linux only")
 
 
 def sampled_peak(command, sampler):
+    """Only the sampled peak, without the kernel's of the largest process (`MemorySampler.wait` takes both)."""
     with subprocess.Popen(command) as child:
-        sampler.start(child.pid)
+        sampler._start(child.pid)
         child.wait()
-        return sampler.stop(child.pid)
+        return sampler._stop(child.pid)
 
 
 def test_peak_of_the_tree():
@@ -45,7 +32,6 @@ def test_peak_of_the_tree():
     assert 200 * MIB <= peak <= 250 * MIB
 
 
-@needs_proc
 def test_peak_shorter_than_the_interval():
     """Allocated and freed between two samples: the process's own peak (VmHWM) still counts."""
     code = "x = b'x' * 200 * 2**20; del x; import time; time.sleep(0.3)"
@@ -74,8 +60,8 @@ def test_exited_before_the_first_sample():
         child = subprocess.Popen(["true"])
         child.wait()
         time.sleep(0.05)
-        sampler.start(child.pid)
-        assert sampler.stop(child.pid) is None
+        sampler._start(child.pid)
+        assert sampler._stop(child.pid) is None
 
 
 def test_a_dead_sampler_gives_no_peak(caplog):
@@ -84,8 +70,56 @@ def test_a_dead_sampler_gives_no_peak(caplog):
     sampler._process.kill()
     sampler._process.wait()
     with caplog.at_level(logging.WARNING, logger="cwltool"):
-        for pid in (1, 2):
-            sampler.start(pid)
-            assert sampler.stop(pid) is None
+        for code in (0, 3):
+            with subprocess.Popen(["sh", "-c", f"exit {code}"]) as child:
+                assert sampler.wait(child) is None  # `sh` has only the runner's peak, which is not counted
+                assert child.returncode == code
     assert caplog.text.count("Memory sampler") == 1 and "exit code -9" in caplog.text
     sampler.close()
+
+
+# ---------------------------------------------------------------- the kernel's peak of the largest process
+
+
+def runner_peak_mib():
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss >> 10
+
+
+def test_largest_process_peak_of_a_short_lived_grandchild():
+    """Held for no time, so between samples; the kernel records it for its parent (sh), which waits for it."""
+    mib = runner_peak_mib() + 200
+    with subprocess.Popen(["sh", "-c", f"{sys.executable} -c \"x = b'x' * {mib} * 2**20\"; true"]) as child:
+        assert mib * MIB <= memory._wait_for_largest_process_peak(child) <= (mib + 50) * MIB
+        assert child.returncode == 0
+
+
+def test_no_largest_process_peak_below_the_runners():
+    """`true` inherits the runner's peak; that is not the command's."""
+    with subprocess.Popen(["true"]) as child:
+        assert memory._wait_for_largest_process_peak(child) is None
+
+
+@pytest.mark.parametrize(("command", "code"), [("exit 3", 3), ("kill -9 $$", -9)])
+def test_exit_code_as_popen_wait(command, code):
+    with subprocess.Popen(["sh", "-c", command]) as child:
+        memory._wait_for_largest_process_peak(child)
+        assert child.returncode == code == child.wait()
+
+
+def test_reaped_already():
+    with subprocess.Popen(["true"]) as child:
+        child.wait()
+        assert memory._wait_for_largest_process_peak(child) is None
+
+
+def test_wait_takes_the_larger_peak():
+    """A short-lived grandchild above the runner's peak: the kernel's; a long-lived tree of two: the sampled sum."""
+    mib = runner_peak_mib() + 200
+    hold = "import time; x = b'x' * 100 * 2**20; time.sleep(0.5)"
+    with MemorySampler() as sampler:
+        with subprocess.Popen(["sh", "-c", f"{sys.executable} -c \"x = b'x' * {mib} * 2**20\"; true"]) as child:
+            assert sampler.wait(child) >= mib * MIB
+        with subprocess.Popen(
+            ["sh", "-c", f'{sys.executable} -c "{hold}" & {sys.executable} -c "{hold}"; wait']
+        ) as child:
+            assert sampler.wait(child) >= 200 * MIB

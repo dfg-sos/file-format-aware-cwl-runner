@@ -91,19 +91,18 @@ class JobTrace:
         self, cwltool_monitor: Callable[[subprocess.Popen[str]], None] | None, sproc: subprocess.Popen[str]
     ) -> None:
         t_start = now_ns()
-        if self.memory_sampler:
-            self.memory_sampler.start(sproc.pid)
         try:
             # Where we sample, cwltool's monitor (if any) would only sample memory again, once a second across all
             # of the host's processes. Without, it is Docker's or Podman's: `stats`, and removing the cidfile.
-            if cwltool_monitor is not None and not self.memory_sampler:
-                cwltool_monitor(sproc)
-            sproc.wait()
+            if self.memory_sampler:
+                self.measured.peak_memory_bytes = self.memory_sampler.wait(sproc)
+            else:
+                if cwltool_monitor is not None:
+                    cwltool_monitor(sproc)
+                sproc.wait()
         finally:
             self.measured.command_ms = duration_ms(t_start, now_ns())
             self.measured.exit_code = sproc.returncode
-            if self.memory_sampler:
-                self.measured.peak_memory_bytes = self.memory_sampler.stop(sproc.pid)
             self.ctx.measured = self.measured  # complete: from here on (after_job) the extensions see it
         if self.measured.peak_memory_bytes is not None:  # the line cwltool's monitor logs
             _logger.info(
