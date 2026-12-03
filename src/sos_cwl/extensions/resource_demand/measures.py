@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from sos_cwl.core.files import iter_files
+from sos_cwl.core.helpers import iter_files
 
 from .annotations import Port, Variable
 from .vocabulary import RD

@@ -22,7 +22,7 @@ from cwltool.factory import Callable as CwlCallable
 from cwltool.factory import Factory
 from cwltool.process import Process, shortname
 
-from sos_cwl.core import loading
+from sos_cwl.core import helpers
 
 from .annotations import Port, Variable
 from .measures import Instrument, Measurement, Number, as_number
@@ -44,7 +44,7 @@ class Probe:
     def load(cls, iri: str, port: Port) -> Probe:
         """The probe for an input of the given port; ProbeError names every broken rule."""
         try:
-            process = loading.load(iri)
+            process = helpers.load(iri)
         except Exception as exc:  # cwltool raises several types for missing or invalid documents
             raise ProbeError(f"probe {_name(iri)} cannot be loaded: {exc}") from exc
         tool = process.tool

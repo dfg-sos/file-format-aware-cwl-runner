@@ -26,7 +26,7 @@ from typing import Any
 from urllib.parse import urljoin
 
 from sos_cwl.core.extension import Finding, Severity
-from sos_cwl.core.loading import expand
+from sos_cwl.core.helpers import expand
 
 from .vocabulary import RD
 
