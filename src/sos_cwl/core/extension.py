@@ -22,24 +22,26 @@ with its traceback); the other extensions' hooks still run. Only `active` extens
 job, so an inactive extension costs nothing at run time.
 
 The core records the run itself (environment, versions, every extension's arguments, command and hook durations);
-an extension adds its own observations of a job with `ctx.record(...)`.
+an extension adds its own observations of a job with `ctx.record(...)`, or `with ctx.timed(...)` for timed ones.
 """
 
 from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from .files import default_resolve
-from .trace import TraceWriter
+from .helpers import default_resolve
 
 if TYPE_CHECKING:
     from cwltool.command_line_tool import CommandLineTool
     from cwltool.job import JobBase
+
+    from .trace import TraceWriter
 
 EXTENSION_ENTRY_POINTS = "sos_cwl.extensions"  # where installed extensions register their class (see pyproject.toml)
 
@@ -55,14 +57,16 @@ class CommandMeasurement:
 
 @dataclass(eq=False)
 class JobContext:
-    """One cwltool job, as an extension sees it; the core creates one per job, for all its hooks. Compares and
+    """One cwltool job, for the extensions' hooks and the core's tracing; the core creates one per job. Compares and
     hashes by identity, so an extension can key what it keeps of a job on it."""
 
+    # ---- the job
     tool: CommandLineTool
-    job: JobBase
+    job: JobBase  # cwltool's, for the core; extensions use `inputs`, `resolve` and `tool`
     step: str  # workflow step id (or the tool's id when run directly)
-    _trace: TraceWriter = field(repr=False)  # core-internal; extensions use record()
-    measured: CommandMeasurement | None = None  # set once the command exited (in after_job), with --trace
+    _trace: TraceWriter = field(repr=False)  # the run's, for record() and timed()
+    # ---- what was measured: set by the core (with --trace) once the command exited, so seen from after_job on
+    measured: CommandMeasurement | None = None
 
     @property
     def name(self) -> str:
@@ -81,9 +85,14 @@ class JobContext:
         except KeyError:
             return default_resolve(location)
 
+    # ---- its records
     def record(self, kind: str, **fields: Any) -> None:
         """Add an observation of this job to the run trace (with `step` and `job`); a no-op without `--trace`."""
         self._trace.write(kind, step=self.step, job=self.name, **fields)
+
+    def timed(self, kind: str, **fields: Any) -> AbstractContextManager[dict[str, Any]]:
+        """`record` once the `with` body is done (also if it raises), with its duration; the body can add fields."""
+        return self._trace.timed(kind, step=self.step, job=self.name, **fields)
 
 
 class UsageError(Exception):
