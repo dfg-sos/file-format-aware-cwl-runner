@@ -8,7 +8,7 @@ from pathlib import Path
 from rdflib import Graph
 from schema_salad.exceptions import ValidationException
 
-from sos_cwl.core import loading
+from sos_cwl.core import helpers
 from sos_cwl.core.extension import Finding, LintResult, Severity
 
 from .annotations import ToolAnnotation
@@ -26,12 +26,12 @@ class Document:
 
     @classmethod
     def load(cls, path: str | Path) -> Document:
-        tools = list(loading.command_line_tools(loading.load(path)))
+        tools = list(helpers.command_line_tools(helpers.load(path)))
         schemas = {id(t.formatgraph): t.formatgraph for t in tools if t.formatgraph is not None}
         return cls(
-            annotations=[ToolAnnotation.from_tool(t.tool, loading.namespaces(t)) for t in tools],
+            annotations=[ToolAnnotation.from_tool(t.tool, helpers.namespaces(t)) for t in tools],
             schemas=list(schemas.values()),
-            namespaces={prefix: ns for t in tools for prefix, ns in loading.namespaces(t).items()},
+            namespaces={prefix: ns for t in tools for prefix, ns in helpers.namespaces(t).items()},
         )
 
     def vocabulary(self, rd: str = RD_VERSION) -> Vocabulary:

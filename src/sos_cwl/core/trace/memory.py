@@ -1,4 +1,4 @@
-"""Peak memory of a job's command, sampled while it runs."""
+"""Peak memory of a job's command, sampled while it runs (with --trace)."""
 
 from __future__ import annotations
 

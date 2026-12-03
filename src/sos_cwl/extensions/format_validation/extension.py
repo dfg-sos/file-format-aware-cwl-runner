@@ -16,7 +16,7 @@ from typing import Any
 from cwltool.process import shortname
 
 from sos_cwl.core.extension import Extension, JobContext, LintResult, Verdict
-from sos_cwl.core.files import default_resolve, iter_files
+from sos_cwl.core.helpers import default_resolve, iter_files
 
 from . import fields
 from .client import FormatServiceClient, Mode, Transfer, ValidationStatus

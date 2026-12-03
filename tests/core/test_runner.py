@@ -9,8 +9,10 @@ from pathlib import Path
 import pytest
 from packaging.requirements import Requirement
 
-from sos_cwl.core import runner
+from sos_cwl.core.cli import runner
 from sos_cwl.core.extension import EXTENSION_ENTRY_POINTS, Extension, UsageError, Verdict
+from sos_cwl.core.trace import RunTrace
+from sos_cwl.core.trace.run import CORE_PACKAGES
 
 CWL = Path(__file__).parent / "cwl"
 WF = [str(CWL / "wf.cwl"), str(CWL / "job.yml")]
@@ -243,8 +245,8 @@ def test_without_extensions_it_is_plain_cwltool_and_jobs_are_still_timed(tmp_pat
 
 
 def test_versions_of_the_core_and_of_installed_extensions():
-    assert set(runner.package_versions([Recorder()])) == set(runner.CORE_PACKAGES)  # not installed: core only
-    versions = runner.package_versions(Extension.load_installed())
+    assert set(RunTrace.collect([Recorder()], {}).versions) == set(CORE_PACKAGES)  # not installed: core only
+    versions = RunTrace.collect(Extension.load_installed(), {}).versions
     assert versions["cwltool"] == version("cwltool")
     dist = distribution("sos-cwl-runner")  # ships the installed extensions
     requirements = {r.name for r in map(Requirement, dist.requires or []) if r.marker is None}

@@ -31,8 +31,8 @@ import pytest
 from cwl_utils.parser import load_document_by_uri
 from cwltool.main import main as vanilla_main
 
-from sos_cwl.core import lint as core_lint
-from sos_cwl.core import runner as core_runner
+from sos_cwl.core.cli import lint as core_lint
+from sos_cwl.core.cli import runner as core_runner
 from sos_cwl.extensions.format_validation import FormatValidationExtension, lint
 from sos_cwl.extensions.format_validation.client import FormatServiceClient
 

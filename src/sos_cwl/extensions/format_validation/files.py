@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from sos_cwl.core.files import default_resolve
+from sos_cwl.core.helpers import default_resolve
 
 from .client import FileRef
 

@@ -84,7 +84,7 @@ Semantics:
   ```
 
 ### Run trace records
-With `--trace` (see the [README](../../README.md#run-trace)) this extension adds:
+With `--trace` (see [the run trace](../trace.md)) this extension adds:
 
 | `record` | Fields |
 |---|---|

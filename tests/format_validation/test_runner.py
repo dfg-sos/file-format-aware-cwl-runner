@@ -7,7 +7,7 @@ import httpx
 import pytest
 import respx
 
-from sos_cwl.core import runner as core_runner
+from sos_cwl.core.cli import runner as core_runner
 from sos_cwl.extensions.format_validation import FormatValidationExtension
 
 CWL = Path(__file__).parent / "cwl"

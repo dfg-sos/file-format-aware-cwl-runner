@@ -1,0 +1,117 @@
+"""JobTrace: the `job` record (exit code, status, command time, peak memory) and the job's logs."""
+
+import json
+import logging
+import subprocess
+from pathlib import Path
+
+import pytest
+from cwltool.context import RuntimeContext
+from cwltool.docker import DockerCommandLineJob
+from cwltool.job import CommandLineJob
+
+from sos_cwl.core.cli import runner
+from sos_cwl.core.extension import JobContext
+from sos_cwl.core.trace import JobTrace, TraceWriter
+
+CWL = Path(__file__).parent.parent / "cwl"
+MIB = 2**20
+
+
+def run_allocate(tmp_path, mib, code=0):
+    trace = tmp_path / "t.jsonl"
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps({"mib": mib, "code": code}))
+    args = ["--quiet", "--no-container", "--outdir", str(tmp_path / "out"), "--trace", str(trace)]
+    rc = runner.main([*args, str(CWL / "allocate.cwl"), str(job)], extensions=[])
+    [record] = [r for r in map(json.loads, trace.read_text().splitlines()) if r["record"] == "job"]
+    return rc, record
+
+
+def test_exit_code_status_and_command_time(tmp_path):
+    rc, record = run_allocate(tmp_path, mib=1)
+    assert rc == 0
+    assert record["exit_code"] == 0 and record["status"] == "success"
+    assert 300 <= record["command_ms"] <= record["duration_ms"]  # the command sleeps 0.3 s
+
+
+def test_failing_command(tmp_path):
+    rc, record = run_allocate(tmp_path, mib=1, code=3)
+    assert rc != 0
+    assert record["exit_code"] == 3 and record["status"] == "permanentFail"
+
+
+@pytest.mark.parametrize("mib", [1, 200])
+def test_peak_memory_of_the_process_tree(tmp_path, mib):
+    """The grandchild's allocation plus the interpreters (sh, python3), nothing of the runner."""
+    rc, record = run_allocate(tmp_path, mib=mib)
+    assert rc == 0
+    assert mib * MIB <= record["peak_memory_bytes"] <= (mib + 50) * MIB
+
+
+def traced(job_class, runtime_context, tmp_path):
+    """A JobTrace of a job not built by cwltool."""
+    job = job_class.__new__(job_class)
+    job.name = "j"
+    job.output_callback = job.stdout = job.stderr = None
+    ctx = JobContext(None, job, "s", TraceWriter(str(tmp_path / "t.jsonl")))
+    return JobTrace.attach(ctx, runtime_context, tmp_path, Path("t.logs"))
+
+
+def test_no_memory_samples_of_daemon_containers(tmp_path):
+    """Their processes are not in the tree of the process cwltool starts (udocker's are)."""
+    assert traced(CommandLineJob, RuntimeContext(), tmp_path).sample_memory
+    assert not traced(DockerCommandLineJob, RuntimeContext(), tmp_path).sample_memory
+    udocker = RuntimeContext({"user_space_docker_cmd": "udocker"})
+    assert traced(DockerCommandLineJob, udocker, tmp_path).sample_memory
+
+
+@pytest.mark.parametrize(("job_class", "sampled"), [(CommandLineJob, True), (DockerCommandLineJob, False)])
+def test_cwltool_monitor_only_where_we_do_not_sample(tmp_path, caplog, job_class, sampled):
+    """Where we sample, cwltool's monitor would only sample again; Docker's also removes the cidfile."""
+    run = traced(job_class, RuntimeContext(), tmp_path)
+    monitored = []
+    with caplog.at_level(logging.INFO, logger="cwltool"):
+        run._monitor(monitored.append, subprocess.Popen(["sleep", "0.1"]))
+    assert bool(monitored) is not sampled
+    assert run.measured.exit_code == 0
+    assert ("Max memory used" in caplog.text) is sampled  # the line cwltool's monitor logs
+
+
+# ---------------------------------------------------------------- the jobs' logs
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_each_job_logs_the_streams_its_tool_does_not_declare(tmp_path, parallel):
+    job = tmp_path / "job.json"
+    job.write_text(json.dumps({"texts": ["a", "b"], "text": "c"}))
+    trace = tmp_path / "t.jsonl"
+    args = ["--quiet", "--no-container", "--outdir", str(tmp_path / "out"), "--trace", str(trace), "--run-id", "r1"]
+    args += ["--parallel"] if parallel else []
+    assert runner.main([*args, str(CWL / "talk-wf.cwl"), str(job)], extensions=[]) == 0
+    # each `job` record names its logs, relative to the trace's directory; null where the tool declares the stream
+    jobs = [r for r in map(json.loads, trace.read_text().splitlines()) if r["record"] == "job"]
+    logged = sorted(
+        (r["step"], stream, (tmp_path / r[stream]).read_text() if r[stream] else None)
+        for r in jobs
+        for stream in ("stdout", "stderr")
+    )
+    assert logged == [
+        ("declared", "stderr", "err c\n"),
+        ("declared", "stdout", None),  # an output
+        ("talk", "stderr", "err a\n"),
+        ("talk", "stderr", "err b\n"),
+        ("talk", "stdout", "out a\n"),
+        ("talk", "stdout", "out b\n"),
+    ]
+    assert all(r["stderr"].startswith(f"t.logs/r1/{r['job']}/") for r in jobs)
+    # outputs as without the logs, also through glob '*'
+    outputs = {out.name: out.read_text() for out in (tmp_path / "out").iterdir()}
+    assert outputs == {"result.txt": "a\n", "result.txt_2": "b\n", "said.txt": "out c\n"}
+
+
+def test_trace_and_log_dir_exclude_each_other(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        runner.main(["--trace", str(tmp_path / "t.jsonl"), "--log-dir", str(tmp_path), str(CWL / "talk.cwl")])
+    assert exc.value.code == 2
+    assert "does not work with --log-dir" in capsys.readouterr().err

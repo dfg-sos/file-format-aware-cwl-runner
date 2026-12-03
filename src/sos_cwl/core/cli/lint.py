@@ -7,7 +7,7 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from .extension import Extension, Severity
+from ..extension import Extension, Severity
 
 
 def main(argv: Sequence[str] | None = None, extensions: Sequence[Extension] | None = None) -> int:
