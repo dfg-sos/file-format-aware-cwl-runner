@@ -20,7 +20,7 @@ from cwltool.context import LoadingContext
 
 from ..extension import Extension, UsageError
 from ..runtime import Runtime
-from ..trace import RunTrace, TraceWriter
+from ..trace import MemorySampler, RunTrace, TraceWriter
 
 
 def parse_args(argv: Sequence[str], extensions: Sequence[Extension]) -> tuple[argparse.Namespace, list[str]]:
@@ -65,11 +65,12 @@ def main(argv: Sequence[str] | None = None, extensions: Sequence[Extension] | No
     run = RunTrace.collect(extensions, arguments={dest: getattr(args, dest) for dest in recorded})
     trace = TraceWriter(args.trace, args.run_id)
     trace.write("run", **asdict(run))  # first, so every run in a trace says what it was started with
-    with contextlib.ExitStack() as cleanup:  # closes in reverse: every extension, then the trace
+    with contextlib.ExitStack() as cleanup:  # closes in reverse: the memory sampler, every extension, the trace
         cleanup.callback(trace.close)
         for ext in extensions:
             cleanup.callback(ext.close)
-        runtime = Runtime(extensions, trace)
+        memory_sampler = cleanup.enter_context(MemorySampler()) if trace.enabled else None
+        runtime = Runtime(extensions, trace, memory_sampler)
         loading_context = LoadingContext(vars(args))
         loading_context.construct_tool_object = runtime.make_tool
         return cwltool.main.main(args=args, loadingContext=loading_context)
