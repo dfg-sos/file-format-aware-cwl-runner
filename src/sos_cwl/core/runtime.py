@@ -1,9 +1,11 @@
-"""cwltool integration: a CommandLineTool that calls the extensions' hooks around each job.
+"""One run inside cwltool: its tool factory makes every CommandLineTool one that traces each job and calls the
+extensions' hooks around it.
 
-    Runtime                         one run: extensions, trace
+    Runtime                         one run: extensions, the trace and where the jobs' logs go
       .make_tool                    cwltool's tool factory -> ExtensibleCommandLineTool, `on_tool`
-    ExtensibleCommandLineTool.job   per job: a `JobRun` (job.py): `before_job`, `after_job`, with --trace the
-                                    `job` record
+    ExtensibleCommandLineTool.job   per job: its `JobContext`, then with --trace a `JobTrace` (trace/): the `job`
+                                    record and logs; with active extensions `JobHooks` (hooks/): `before_job`,
+                                    `after_job`
 
 See docs/cwltool-hook-points.md for why these hook points (and no fork of cwltool) suffice.
 """
@@ -12,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from cwltool.command_line_tool import CommandLineTool
@@ -20,9 +23,9 @@ from cwltool.job import JobBase
 from cwltool.process import shortname
 from cwltool.workflow import default_make_tool
 
-from .extension import Extension
-from .job import JobRun
-from .trace import TraceWriter
+from .extension import Extension, JobContext
+from .hooks import JobHooks
+from .trace import JobTrace, TraceWriter
 
 
 @dataclass
@@ -32,12 +35,24 @@ class Runtime:
     extensions: Sequence[Extension]
     trace: TraceWriter
 
+    @property
+    def trace_dir(self) -> Path:
+        """The directory of the trace (with --trace); the `job` records name the logs relative to it."""
+        assert self.trace.path is not None
+        return self.trace.path.parent
+
+    @property
+    def logs_dir(self) -> Path:
+        """Where the jobs' logs go, relative to `trace_dir`: `FILE.logs/<run_id>/`. A directory per run, as runs
+        appending to the same trace have jobs of the same names."""
+        assert self.trace.path is not None
+        return Path(self.trace.path.with_suffix(".logs").name, self.trace.run_id)
+
     # ---- set up by the runner
     def make_tool(self, toolpath_object: Any, loadingContext: LoadingContext) -> Any:
         """For `LoadingContext.construct_tool_object`: our CommandLineTool, everything else as cwltool does."""
         if toolpath_object.get("class") == "CommandLineTool":
-            tool = ExtensibleCommandLineTool(toolpath_object, loadingContext)
-            tool.runtime = self
+            tool = ExtensibleCommandLineTool(toolpath_object, loadingContext, self)
             for ext in self.extensions:
                 ext.on_tool(tool)
             return tool
@@ -51,7 +66,10 @@ class Runtime:
 
 
 class ExtensibleCommandLineTool(CommandLineTool):
-    runtime: Runtime  # set by Runtime.make_tool
+    def __init__(self, toolpath_object: Any, loadingContext: LoadingContext, runtime: Runtime) -> None:
+        """Built by `Runtime.make_tool`, cwltool's tool factory (cwltool builds no tool objects itself)."""
+        super().__init__(toolpath_object, loadingContext)
+        self.runtime = runtime
 
     def job(
         self,
@@ -67,15 +85,16 @@ class ExtensibleCommandLineTool(CommandLineTool):
                 yield j
                 continue
             # Without --trace and active extensions nothing is attached: the job runs as in plain cwltool.
-            run = JobRun(self, j, step, self.runtime.trace)
+            ctx = JobContext(self, j, step, self.runtime.trace)
             if self.runtime.trace.enabled:  # also for the plain-cwltool baseline
-                run.attach_tracing(runtimeContext)
+                JobTrace.attach(ctx, runtimeContext, self.runtime.trace_dir, self.runtime.logs_dir)
             extensions = self.runtime.active_extensions
             if extensions:
-                if run.call_before_job_hooks(extensions).failed:
+                hooks = JobHooks(ctx, extensions)
+                if hooks.call_before_job().failed:
                     # Same outcome as a failed command: the step ends permanentFail and the
                     # workflow continues with whatever does not depend on it.
                     j.output_callback({}, "permanentFail")
                     continue
-                run.attach_after_job_hooks(extensions)
+                hooks.attach_after_job()
             yield j
