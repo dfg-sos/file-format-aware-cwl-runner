@@ -12,7 +12,7 @@ from cwltool.job import CommandLineJob
 
 from sos_cwl.core.cli import runner
 from sos_cwl.core.extension import JobContext
-from sos_cwl.core.trace import JobTrace, TraceWriter
+from sos_cwl.core.trace import JobTrace, MemorySampler, TraceWriter
 
 CWL = Path(__file__).parent.parent / "cwl"
 MIB = 2**20
@@ -49,27 +49,33 @@ def test_peak_memory_of_the_process_tree(tmp_path, mib):
     assert mib * MIB <= record["peak_memory_bytes"] <= (mib + 50) * MIB
 
 
-def traced(job_class, runtime_context, tmp_path):
+@pytest.fixture
+def memory_sampler():
+    with MemorySampler() as sampler:
+        yield sampler
+
+
+def traced(job_class, runtime_context, tmp_path, memory_sampler):
     """A JobTrace of a job not built by cwltool."""
     job = job_class.__new__(job_class)
     job.name = "j"
     job.output_callback = job.stdout = job.stderr = None
     ctx = JobContext(None, job, "s", TraceWriter(str(tmp_path / "t.jsonl")))
-    return JobTrace.attach(ctx, runtime_context, tmp_path, Path("t.logs"))
+    return JobTrace.attach(ctx, runtime_context, tmp_path, Path("t.logs"), memory_sampler)
 
 
-def test_no_memory_samples_of_daemon_containers(tmp_path):
+def test_no_memory_samples_of_daemon_containers(tmp_path, memory_sampler):
     """Their processes are not in the tree of the process cwltool starts (udocker's are)."""
-    assert traced(CommandLineJob, RuntimeContext(), tmp_path).sample_memory
-    assert not traced(DockerCommandLineJob, RuntimeContext(), tmp_path).sample_memory
+    assert traced(CommandLineJob, RuntimeContext(), tmp_path, memory_sampler).memory_sampler
+    assert not traced(DockerCommandLineJob, RuntimeContext(), tmp_path, memory_sampler).memory_sampler
     udocker = RuntimeContext({"user_space_docker_cmd": "udocker"})
-    assert traced(DockerCommandLineJob, udocker, tmp_path).sample_memory
+    assert traced(DockerCommandLineJob, udocker, tmp_path, memory_sampler).memory_sampler
 
 
 @pytest.mark.parametrize(("job_class", "sampled"), [(CommandLineJob, True), (DockerCommandLineJob, False)])
-def test_cwltool_monitor_only_where_we_do_not_sample(tmp_path, caplog, job_class, sampled):
+def test_cwltool_monitor_only_where_we_do_not_sample(tmp_path, caplog, memory_sampler, job_class, sampled):
     """Where we sample, cwltool's monitor would only sample again; Docker's also removes the cidfile."""
-    run = traced(job_class, RuntimeContext(), tmp_path)
+    run = traced(job_class, RuntimeContext(), tmp_path, memory_sampler)
     monitored = []
     with caplog.at_level(logging.INFO, logger="cwltool"):
         run._monitor(monitored.append, subprocess.Popen(["sleep", "0.1"]))
