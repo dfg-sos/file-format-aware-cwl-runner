@@ -1,5 +1,5 @@
 """With --trace, one cwltool job: its `job` record and logs. `JobTrace.attach` replaces methods of cwltool's job
-object (no fork of cwltool, see docs/cwltool-hook-points.md) and sets the streams its tool does not declare:
+object (no fork of cwltool, see docs/core.md) and sets the streams its tool does not declare:
 
     run              the whole job: the `job` record
     _execute         its monitor_function gets the command's process: exit code, command time, peak memory

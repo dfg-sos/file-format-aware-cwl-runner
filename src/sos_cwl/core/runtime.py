@@ -7,7 +7,7 @@ extensions' hooks around it.
                                     record and logs; with active extensions `JobHooks` (hooks/): `before_job`,
                                     `after_job`
 
-See docs/cwltool-hook-points.md for why these hook points (and no fork of cwltool) suffice.
+See docs/core.md for why these hook points (and no fork of cwltool) suffice.
 """
 
 from __future__ import annotations
