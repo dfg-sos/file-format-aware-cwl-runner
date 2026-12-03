@@ -18,7 +18,7 @@ src/sos_cwl/core/
   trace/writer.py  TraceWriter: appends the records
   trace/run.py     RunTrace: the `run` record
   trace/job.py     JobTrace: the `job` record and the job's logs
-  trace/memory.py  MemorySampler: the peak memory of a command's process tree
+  trace/memory.py  MemorySampler: the peak memory of the commands' process trees, from a process of its own
   extension.py     the extension API: Extension, JobContext, Verdict, ...
   helpers.py       reading CWL documents and values, for the extensions and the core
 ```

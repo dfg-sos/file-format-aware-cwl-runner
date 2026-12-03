@@ -3,7 +3,8 @@ object (no fork of cwltool, see docs/core.md) and sets the streams its tool does
 
     run              the whole job: the `job` record
     _execute         its monitor_function gets the command's process: exit code, command time, peak memory
-                     (`CommandMeasurement`); replaces cwltool's memory monitor where it samples
+                     (`CommandMeasurement`, the memory from the run's `MemorySampler`); replaces cwltool's memory
+                     monitor where it samples
     output_callback  cwltool's status
     stdout, stderr   where the tool declares none: the run's logs directory
 
@@ -35,7 +36,7 @@ class JobTrace:
     """How one cwltool job ran; written as its `job` record when it ends."""
 
     ctx: JobContext
-    sample_memory: bool
+    memory_sampler: MemorySampler | None  # None: not sampled
     measured: CommandMeasurement = field(default_factory=CommandMeasurement)  # in `ctx` once the command exited
     status: str | None = None  # cwltool's processStatus (success, permanentFail, ...)
     # the job's logs, relative to the trace's directory; None where the tool declares the stream
@@ -43,12 +44,19 @@ class JobTrace:
     stderr_log: str | None = None
 
     @classmethod
-    def attach(cls, ctx: JobContext, runtime_context: RuntimeContext, trace_dir: Path, logs_dir: Path) -> JobTrace:
+    def attach(
+        cls,
+        ctx: JobContext,
+        runtime_context: RuntimeContext,
+        trace_dir: Path,
+        logs_dir: Path,
+        memory_sampler: MemorySampler | None,
+    ) -> JobTrace:
         """Measure the job of `ctx` and log its undeclared streams to `trace_dir/logs_dir/<job>/`. Memory is sampled
         if the command's processes descend from the one cwltool starts: not so for the containers of a Docker or
         Podman daemon; udocker runs them as children."""
-        sample_memory = not isinstance(ctx.job, DockerCommandLineJob) or bool(runtime_context.user_space_docker_cmd)
-        job_trace = cls(ctx, sample_memory)
+        sampled = not isinstance(ctx.job, DockerCommandLineJob) or bool(runtime_context.user_space_docker_cmd)
+        job_trace = cls(ctx, memory_sampler if sampled else None)
         ctx.job.run = functools.partial(job_trace._run, ctx.job.run)  # type: ignore[method-assign]
         ctx.job._execute = functools.partial(job_trace._execute, ctx.job._execute)  # type: ignore[method-assign]
         if ctx.job.output_callback is not None:
@@ -83,18 +91,18 @@ class JobTrace:
         self, cwltool_monitor: Callable[[subprocess.Popen[str]], None] | None, sproc: subprocess.Popen[str]
     ) -> None:
         t_start = now_ns()
-        sampler = MemorySampler(sproc.pid) if self.sample_memory else None
         try:
             # Where we sample, cwltool's monitor (if any) would only sample memory again, once a second across all
             # of the host's processes. Without, it is Docker's or Podman's: `stats`, and removing the cidfile.
-            if cwltool_monitor is not None and not sampler:
-                cwltool_monitor(sproc)
-            sproc.wait()
+            if self.memory_sampler:
+                self.measured.peak_memory_bytes = self.memory_sampler.wait(sproc)
+            else:
+                if cwltool_monitor is not None:
+                    cwltool_monitor(sproc)
+                sproc.wait()
         finally:
             self.measured.command_ms = duration_ms(t_start, now_ns())
             self.measured.exit_code = sproc.returncode
-            if sampler:
-                self.measured.peak_memory_bytes = sampler.stop()
             self.ctx.measured = self.measured  # complete: from here on (after_job) the extensions see it
         if self.measured.peak_memory_bytes is not None:  # the line cwltool's monitor logs
             _logger.info(

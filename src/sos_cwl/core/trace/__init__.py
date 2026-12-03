@@ -10,11 +10,12 @@ Next to the trace, `FILE.logs/<run_id>/<job>/` holds what a job wrote to the str
     writer.py   TraceWriter: appends the records
     run.py      RunTrace: the `run` record, what a run was started with
     job.py      JobTrace: one job's `job` record and logs
-    memory.py   MemorySampler: the peak memory of a job's command
+    memory.py   MemorySampler: the peak memory of the jobs' commands, sampled in a process of its own
 """
 
 from .job import JobTrace
+from .memory import MemorySampler
 from .run import RunTrace
 from .writer import TraceWriter
 
-__all__ = ["JobTrace", "RunTrace", "TraceWriter"]
+__all__ = ["JobTrace", "MemorySampler", "RunTrace", "TraceWriter"]

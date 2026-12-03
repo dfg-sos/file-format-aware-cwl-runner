@@ -37,6 +37,15 @@ for r in map(json.loads, trace.open()):
 ```
 
 ## Peak memory
-`peak_memory_bytes` is the peak of the summed resident memory of the command's process tree, sampled
-every 20 ms: it covers multi-process tools, misses shorter peaks. Containers of a Docker or Podman daemon
-are not in that tree; for them it is `null`. udocker runs them as children, so its jobs are sampled.
+`peak_memory_bytes` is the largest of three lower bounds of the command's peak resident memory:
+- the summed memory of its process tree, sampled every 20 ms: covers tools whose processes add up;
+- the peak of its largest process seen in a sample (`VmHWM`, recorded by the kernel): a process seen once gives
+  its true peak, however short;
+- the peak of its largest process, recorded by the kernel for the command once it exited (`ru_maxrss`): covers
+  processes that started and exited between two samples (Apptainer's image unpacking), but only where it is
+  above the runner's own peak, since a command inherits that.
+
+One sampler process samples all jobs of a run, so a busy runner does not slow the sampling; a round over many
+large trees still takes longer than 20 ms. Containers of a Docker or Podman daemon are not in the command's
+tree; for them it is `null`. udocker runs them as children, so its jobs are measured.
+Memory is measured on Linux only (it reads `/proc`); elsewhere `peak_memory_bytes` is `null`.

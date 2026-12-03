@@ -1,7 +1,7 @@
 """One run inside cwltool: its tool factory makes every CommandLineTool one that traces each job and calls the
 extensions' hooks around it.
 
-    Runtime                         one run: extensions, the trace and where the jobs' logs go
+    Runtime                         one run: extensions, the trace, where the jobs' logs go, the memory sampler
       .make_tool                    cwltool's tool factory -> ExtensibleCommandLineTool, `on_tool`
     ExtensibleCommandLineTool.job   per job: its `JobContext`, then with --trace a `JobTrace` (trace/): the `job`
                                     record and logs; with active extensions `JobHooks` (hooks/): `before_job`,
@@ -25,7 +25,7 @@ from cwltool.workflow import default_make_tool
 
 from .extension import Extension, JobContext
 from .hooks import JobHooks
-from .trace import JobTrace, TraceWriter
+from .trace import JobTrace, MemorySampler, TraceWriter
 
 
 @dataclass
@@ -34,6 +34,12 @@ class Runtime:
 
     extensions: Sequence[Extension]
     trace: TraceWriter
+    memory_sampler: MemorySampler | None  # with --trace
+
+    @property
+    def tracing(self) -> bool:
+        """With --trace: every job gets a `JobTrace`, also for the plain-cwltool baseline."""
+        return self.trace.enabled
 
     @property
     def trace_dir(self) -> Path:
@@ -86,8 +92,10 @@ class ExtensibleCommandLineTool(CommandLineTool):
                 continue
             # Without --trace and active extensions nothing is attached: the job runs as in plain cwltool.
             ctx = JobContext(self, j, step, self.runtime.trace)
-            if self.runtime.trace.enabled:  # also for the plain-cwltool baseline
-                JobTrace.attach(ctx, runtimeContext, self.runtime.trace_dir, self.runtime.logs_dir)
+            if self.runtime.tracing:
+                JobTrace.attach(
+                    ctx, runtimeContext, self.runtime.trace_dir, self.runtime.logs_dir, self.runtime.memory_sampler
+                )
             extensions = self.runtime.active_extensions
             if extensions:
                 hooks = JobHooks(ctx, extensions)
