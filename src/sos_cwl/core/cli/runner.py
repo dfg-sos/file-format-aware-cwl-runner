@@ -69,7 +69,8 @@ def main(argv: Sequence[str] | None = None, extensions: Sequence[Extension] | No
         cleanup.callback(trace.close)
         for ext in extensions:
             cleanup.callback(ext.close)
-        memory_sampler = cleanup.enter_context(MemorySampler()) if trace.enabled else None
+        sample_memory = trace.enabled and sys.platform == "linux"  # elsewhere peak_memory_bytes is null
+        memory_sampler = cleanup.enter_context(MemorySampler()) if sample_memory else None
         runtime = Runtime(extensions, trace, memory_sampler)
         loading_context = LoadingContext(vars(args))
         loading_context.construct_tool_object = runtime.make_tool
