@@ -11,20 +11,16 @@ import contextlib
 import os
 import sys
 from collections.abc import Sequence
-from importlib.metadata import PackageNotFoundError, entry_points, version
+from dataclasses import asdict
 from pathlib import Path
 
 import cwltool.main
 from cwltool.argparser import arg_parser
 from cwltool.context import LoadingContext
-from packaging.requirements import Requirement
 
-from .extension import EXTENSION_ENTRY_POINTS, Extension, UsageError
-from .tool import Runtime
-from .trace import RunInfo, TraceWriter
-
-# The core's own dependencies; each extension's distribution and its requirements are added at run time.
-CORE_PACKAGES = ("cwltool", "cwl-utils", "schema-salad")
+from ..extension import Extension, UsageError
+from ..runtime import Runtime
+from ..trace import RunTrace, TraceWriter
 
 
 def parse_args(argv: Sequence[str], extensions: Sequence[Extension]) -> tuple[argparse.Namespace, list[str]]:
@@ -38,7 +34,8 @@ def parse_args(argv: Sequence[str], extensions: Sequence[Extension]) -> tuple[ar
         metavar="FILE.jsonl",
         default=None,
         help="Append a trace of the run: environment, arguments, how each job ran (durations, exit code, peak "
-        "memory), hook durations and the extensions' observations (one JSON object per line).",
+        "memory), hook durations and the extensions' observations (one JSON object per line). What a job writes to "
+        "a stdout or stderr its tool does not declare goes to FILE.logs/<run id>/<job>/ (not with --log-dir).",
     )
     core.add_argument("--run-id", default=None, help="Run id written to every trace record (default: random).")
     groups = [core]
@@ -47,6 +44,8 @@ def parse_args(argv: Sequence[str], extensions: Sequence[Extension]) -> tuple[ar
         ext.add_arguments(groups[-1])
     addl = [x for x in os.environ.get("CWLTOOL_OPTIONS", "").split(" ") if x]
     args = parser.parse_args(addl + list(argv))
+    if args.trace and args.log_dir:  # cwltool would copy each job's logs onto themselves
+        parser.error("--trace writes the jobs' logs next to the trace; it does not work with --log-dir")
     # What cwltool.main.main does after parsing; it skips that when given parsed `args`.
     if args.record_container_id:
         if not args.cidfile_dir:
@@ -60,33 +59,12 @@ def parse_args(argv: Sequence[str], extensions: Sequence[Extension]) -> tuple[ar
     return args, [a.dest for g in groups for a in g._group_actions]
 
 
-def package_versions(extensions: Sequence[Extension]) -> dict[str, str | None]:
-    """The core's packages, plus every extension's distribution and its requirements."""
-    names = list(CORE_PACKAGES)
-    classes = {type(ext) for ext in extensions}
-    for ep in entry_points(group=EXTENSION_ENTRY_POINTS):
-        if ep.dist is not None and ep.load() in classes:
-            names.append(ep.dist.name)
-            requirements = [Requirement(r) for r in ep.dist.requires or []]
-            names += [r.name for r in requirements if r.marker is None or r.marker.evaluate({"extra": ""})]
-    versions: dict[str, str | None] = {}
-    for name in dict.fromkeys(names):  # deduplicated, in order
-        try:
-            versions[name] = version(name)
-        except PackageNotFoundError:
-            versions[name] = None
-    return versions
-
-
 def main(argv: Sequence[str] | None = None, extensions: Sequence[Extension] | None = None) -> int:
     extensions = Extension.load_installed() if extensions is None else list(extensions)
     args, recorded = parse_args(sys.argv[1:] if argv is None else argv, extensions)
-    run = RunInfo(
-        versions=package_versions(extensions),
-        extensions=[ext.name for ext in extensions],
-        arguments={dest: getattr(args, dest) for dest in recorded},
-    )
-    trace = TraceWriter(args.trace, run, args.run_id)
+    run = RunTrace.collect(extensions, arguments={dest: getattr(args, dest) for dest in recorded})
+    trace = TraceWriter(args.trace, args.run_id)
+    trace.write("run", **asdict(run))  # first, so every run in a trace says what it was started with
     with contextlib.ExitStack() as cleanup:  # closes in reverse: every extension, then the trace
         cleanup.callback(trace.close)
         for ext in extensions:

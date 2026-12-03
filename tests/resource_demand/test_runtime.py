@@ -8,7 +8,7 @@ import json
 import pytest
 from rdflib import Namespace
 
-from sos_cwl.core import runner
+from sos_cwl.core.cli import runner
 from sos_cwl.core.extension import Extension, Verdict
 from sos_cwl.extensions.resource_demand import ResourceDemandExtension
 from sos_cwl.extensions.resource_demand.annotations import Port, Variable

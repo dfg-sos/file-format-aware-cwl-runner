@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from sos_cwl.core import lint, runner
+from sos_cwl.core.cli import lint, runner
 from sos_cwl.extensions.resource_demand import ResourceDemandExtension, probes
 from sos_cwl.extensions.resource_demand.annotations import Port, Variable
 

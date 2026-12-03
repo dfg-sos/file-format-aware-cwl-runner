@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from sos_cwl.core import lint
+from sos_cwl.core.cli import lint
 from sos_cwl.extensions.resource_demand import Document, ResourceDemandExtension, validate
 
 from .conftest import EO_FORMATS, EXAMPLES
