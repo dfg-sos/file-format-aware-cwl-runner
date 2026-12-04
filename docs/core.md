@@ -19,6 +19,7 @@ src/sos_cwl/core/
   trace/run.py     RunTrace: the `run` record
   trace/job.py     JobTrace: the `job` record and the job's logs
   trace/memory.py  MemorySampler: the peak memory of the commands' process trees, from a process of its own
+  trace/memory_wrapper.py  wraps each command to trace its memory: the kernel's peak of its largest process
   extension.py     the extension API: Extension, JobContext, Verdict, ...
   helpers.py       reading CWL documents and values, for the extensions and the core
 ```
@@ -47,7 +48,7 @@ The records and the logs themselves: [trace.md](trace.md).
 | What | Where the core attaches | What it relies on |
 |---|---|---|
 | `job` record | the job's `run` is replaced by a wrapper that times it | both executors call `job.run(runtime_context)` (`executors.py`) |
-| exit_code, command_ms, peak memory | the job's private `_execute(runtime, env, runtimeContext, monitor_function)` is replaced by a wrapper that passes its own `monitor_function`. Where it samples memory it replaces cwltool's (local jobs and udocker: a psutil walk every second, only logged; Apptainer gets none) and logs the same "Max memory used" line; otherwise it calls cwltool's (Docker, Podman: `stats`, and removing the cidfile) | `_job_popen` calls `monitor_function(sproc)` right after starting the command and before `sproc.wait()`, for every kind of job |
+| exit_code, command_ms, peak memory | the job's private `_execute(runtime, env, runtimeContext, monitor_function)` is replaced by a wrapper that passes its own `monitor_function`. Where it samples memory it puts memory_wrapper.py in front of the command (`runtime`, ahead of the container's command line) and replaces cwltool's (local jobs and udocker: a psutil walk every second, only logged; Apptainer gets none) and logs the same "Max memory used" line; otherwise it calls cwltool's (Docker, Podman: `stats`, and removing the cidfile) | `_job_popen` calls `monitor_function(sproc)` right after starting the command and before `sproc.wait()`, for every kind of job |
 | status | the job's `output_callback` is wrapped | `JobBase._execute` calls `self.output_callback(outputs, processStatus)` inside `run` |
 | the job's logs | where the tool declares no `stdout`/`stderr`, the job's `stdout`/`stderr` is set to an absolute path in the run's logs directory | `_execute` joins `base_path_logs` (the output directory, or `--log-dir/<job>`) with it, so an absolute path is used as is; with `--log-dir` cwltool would then copy the file onto itself, so the two exclude each other |
 

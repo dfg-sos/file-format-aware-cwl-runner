@@ -10,7 +10,7 @@ The core writes:
 | `record` | Fields |
 |---|---|
 | `run` | the first of a run: versions (cwltool, cwl-utils, schema-salad, and each extension's distribution with its requirements), extensions, arguments (the core's and every extension's, not cwltool's), wall_time, python, host, platform, machine, processor, cpu_count |
-| `job` | step, job, t_start, t_end (ns, monotonic), duration_ms: the whole job as cwltool runs it (staging, for containers image pull and start-up, the command, collecting outputs including the `after_job` hooks; `before_job` hooks run before it); exit_code (of the command; `null` if none ran, negative if killed by that signal), status (cwltool's: `success`, `permanentFail`, ...), command_ms (from starting the command to its exit, container start-up included), peak_memory_bytes (see [below](#peak-memory); `null` if not sampled), stdout and stderr (the job's [logs](#the-jobs-logs); `null` where the tool declares the stream) |
+| `job` | step, job, t_start, t_end (ns, monotonic), duration_ms: the whole job as cwltool runs it (staging, for containers image pull and start-up, the command, collecting outputs including the `after_job` hooks; `before_job` hooks run before it); exit_code (of the command; `null` if none ran, negative if killed by that signal), status (cwltool's: `success`, `permanentFail`, ...), command_ms (from starting the command to its exit, container start-up included), peak_memory_bytes (see [below](#peak-memory); `null` if not sampled, or if the command was too small and short to measure), stdout and stderr (the job's [logs](#the-jobs-logs); `null` where the tool declares the stream) |
 | `hook` | extension, hook (`before_job`/`after_job`), step, job, failed, t_start, t_end, duration_ms: one extension hook for one job |
 | `cached` | step (a `--cachedir` hit; no hooks run) |
 
@@ -42,8 +42,11 @@ for r in map(json.loads, trace.open()):
 - the peak of its largest process seen in a sample (`VmHWM`, recorded by the kernel): a process seen once gives
   its true peak, however short;
 - the peak of its largest process, recorded by the kernel for the command once it exited (`ru_maxrss`): covers
-  processes that started and exited between two samples (Apptainer's image unpacking), but only where it is
-  above the runner's own peak, since a command inherits that.
+  processes that started and exited between two samples (Apptainer's image unpacking). A small Python process
+  (`memory_wrapper.py`) in front of the command reads it, since the runner's own child would inherit the runner's
+  peak. The command still inherits the memory of the wrapper's process (~8 MiB, counted with a margin of 4 MiB), so
+  a smaller command that is also shorter than a sample gets `null`. cwltool's log shows the wrapper in front of each command line, and command_ms includes its
+  start (~20 ms).
 
 One sampler process samples all jobs of a run, so a busy runner does not slow the sampling; a round over many
 large trees still takes longer than 20 ms. Containers of a Docker or Podman daemon are not in the command's
