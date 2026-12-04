@@ -78,7 +78,8 @@ def test_cwltool_monitor_only_where_we_do_not_sample(tmp_path, caplog, memory_sa
     run = traced(job_class, RuntimeContext(), tmp_path, memory_sampler)
     monitored = []
     with caplog.at_level(logging.INFO, logger="cwltool"):
-        run._monitor(monitored.append, subprocess.Popen(["sleep", "0.1"]))
+        prefix = memory_sampler.command_prefix if sampled else []  # as `_execute` starts it
+        run._monitor(monitored.append, subprocess.Popen([*prefix, "sleep", "0.1"]))
     assert bool(monitored) is not sampled
     assert run.measured.exit_code == 0
     assert ("Max memory used" in caplog.text) is sampled  # the line cwltool's monitor logs

@@ -4,7 +4,7 @@ object (no fork of cwltool, see docs/core.md) and sets the streams its tool does
     run              the whole job: the `job` record
     _execute         its monitor_function gets the command's process: exit code, command time, peak memory
                      (`CommandMeasurement`, the memory from the run's `MemorySampler`); replaces cwltool's memory
-                     monitor where it samples
+                     monitor where it samples, and there puts the sampler's `command_prefix` in front of the command
     output_callback  cwltool's status
     stdout, stderr   where the tool declares none: the run's logs directory
 
@@ -85,6 +85,9 @@ class JobTrace:
                 record.update(asdict(self.measured), status=self.status, stdout=self.stdout_log, stderr=self.stderr_log)
 
     def _execute(self, execute: Callable[..., None], runtime: Any, env: Any, context: Any, monitor: Any = None) -> None:
+        """`runtime` is what cwltool puts in front of the command (the container's command line, if any)."""
+        if self.memory_sampler:
+            runtime = [*self.memory_sampler.command_prefix, *runtime]
         execute(runtime, env, context, functools.partial(self._monitor, monitor))
 
     def _monitor(

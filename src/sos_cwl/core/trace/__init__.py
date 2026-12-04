@@ -11,6 +11,7 @@ Next to the trace, `FILE.logs/<run_id>/<job>/` holds what a job wrote to the str
     run.py      RunTrace: the `run` record, what a run was started with
     job.py      JobTrace: one job's `job` record and logs
     memory.py   MemorySampler: the peak memory of the jobs' commands, sampled in a process of its own
+    memory_wrapper.py  wraps each command to trace its memory: the kernel's peak of its largest process
 """
 
 from .job import JobTrace

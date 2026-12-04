@@ -42,8 +42,9 @@ for r in map(json.loads, trace.open()):
 - the peak of its largest process seen in a sample (`VmHWM`, recorded by the kernel): a process seen once gives
   its true peak, however short;
 - the peak of its largest process, recorded by the kernel for the command once it exited (`ru_maxrss`): covers
-  processes that started and exited between two samples (Apptainer's image unpacking), but only where it is
-  above the runner's own peak, since a command inherits that.
+  processes that started and exited between two samples (Apptainer's image unpacking). A small Python process
+  (`memory_wrapper.py`) in front of the command reads it, since the runner's own child would inherit the runner's
+  peak. So cwltool's log shows it in front of each command line, and command_ms includes its start (~20 ms).
 
 One sampler process samples all jobs of a run, so a busy runner does not slow the sampling; a round over many
 large trees still takes longer than 20 ms. Containers of a Docker or Podman daemon are not in the command's
