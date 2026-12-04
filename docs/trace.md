@@ -44,8 +44,8 @@ for r in map(json.loads, trace.open()):
 - the peak of its largest process, recorded by the kernel for the command once it exited (`ru_maxrss`): covers
   processes that started and exited between two samples (Apptainer's image unpacking). A small Python process
   (`memory_wrapper.py`) in front of the command reads it, since the runner's own child would inherit the runner's
-  peak. The command still inherits the wrapper's (~12 MiB), so a smaller command that is also shorter than a
-  sample gets `null`. cwltool's log shows the wrapper in front of each command line, and command_ms includes its
+  peak. The command still inherits the memory of the wrapper's process (~8 MiB, counted with a margin of 4 MiB), so
+  a smaller command that is also shorter than a sample gets `null`. cwltool's log shows the wrapper in front of each command line, and command_ms includes its
   start (~20 ms).
 
 One sampler process samples all jobs of a run, so a busy runner does not slow the sampling; a round over many
