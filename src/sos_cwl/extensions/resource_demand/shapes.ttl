@@ -39,6 +39,11 @@ rdsh:VariableShape a sh:NodeShape ;
         sh:maxCount 1 ;
         sh:nodeKind sh:IRI ;
         sh:message "probe must be a single path or IRI of a CWL tool" ;
+    ] , [
+        sh:path rd:aggregation ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "aggregation must be one of rd:Sum, rd:Max, rd:Mean, rd:Median" ;
     ] ;
     sh:sparql [
         sh:message "measure {?value} is not a rd:Measure (e.g. rd:Value, rd:ArrayLength, rd:FileSize, or a measure of a vocabulary in $schemas)" ;
@@ -65,6 +70,46 @@ rdsh:VariableShape a sh:NodeShape ;
             SELECT $this ?value WHERE {
                 $this rd:measure ?value ; rd:probe ?probe .
                 FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:DerivedMeasure }
+            }""" ;
+    ] , [
+        sh:message "aggregation {?value} is not a rd:Aggregation: use rd:Sum, rd:Max, rd:Mean or rd:Median" ;
+        sh:prefixes rdsh: ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:aggregation ?value .
+                FILTER (isIRI(?value))
+                FILTER NOT EXISTS { ?value a rd:Aggregation }
+            }""" ;
+    ] , [
+        sh:message "aggregation is only for an input that is an array of Files (File[])" ;
+        sh:prefixes rdsh: ;
+        sh:select """
+            SELECT $this WHERE {
+                ?port rd:complexityVariables $this .
+                $this rd:aggregation ?aggregation .
+                FILTER NOT EXISTS { ?port cwl:type "array" ; cwl:items "File" }
+            }""" ;
+    ] , [
+        sh:message "measure {?value} is taken from the whole array: no aggregation" ;
+        sh:prefixes rdsh: ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:aggregation ?aggregation ; rd:measure ?value .
+                { ?value rdfs:subClassOf* rd:ArrayLength } UNION { ?value rdfs:subClassOf* rd:DerivedMeasure }
+            }""" ;
+    ] , [
+        sh:message "measure {?value} has no default aggregation: on an array of Files, add one, e.g. aggregation: rd:Max" ;
+        sh:prefixes rdsh: ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                ?port rd:complexityVariables $this ; cwl:type "array" ; cwl:items "File" .
+                $this rd:measure ?value .
+                ?value rdfs:subClassOf+ rd:Measure .
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:Value }
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:ArrayLength }
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:DerivedMeasure }
+                FILTER NOT EXISTS { ?value rd:defaultAggregation ?default }
+                FILTER NOT EXISTS { $this rd:aggregation ?aggregation }
             }""" ;
     ] , [
         sh:message "measure rd:Value needs a numeric input (int, long, float, double), not {?type}" ;

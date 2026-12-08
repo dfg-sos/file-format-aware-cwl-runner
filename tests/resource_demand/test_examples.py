@@ -16,7 +16,7 @@ from .conftest import EO_FORMATS, EXAMPLES
 EXPECTED = {
     "resample.cwl": {"ram": "O(n · s^2)", "time": "O(n · s^2)"},
     "polygonize.cwl": {"ram": "O(n + d)", "time": "O(n + d log d)"},
-    "count-features.cwl": {"ram": "O(1)", "time": "O(f)"},
+    "count-features.cwl": {"ram": "O(l)", "time": "O(f)"},
     "cloud-mask.cwl": {"ram": "O(n)", "time": "O(n · c)"},
     "concat.cwl": {"ram": "O(m)", "time": "O(k · b)"},
     "zonal-stats.cwl": {"ram": "O(n + v)", "time": "O(b · n + v)"},

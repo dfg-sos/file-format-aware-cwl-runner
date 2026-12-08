@@ -136,6 +136,50 @@ def test_duplicate_symbol(check):
     assert "symbol n is declared more than once in this tool" in messages(check(tool))
 
 
+# ---- aggregation on arrays of Files
+
+
+def rasters(measure: str, **fields) -> dict:
+    return {"rs": raster({"symbol": "n", "measure": measure, **fields}, type_="File[]")}
+
+
+@pytest.mark.parametrize(
+    ("measure", "fields"),
+    [
+        ("eo:PixelCount", {}),  # its default: rd:Sum
+        ("eo:PixelCount", {"aggregation": "rd:Median"}),
+        ("eo:BandCount", {"aggregation": "rd:Max"}),
+        ("rd:FileSize", {"aggregation": "rd:Mean"}),
+    ],
+)
+def test_aggregation(check, measure, fields):
+    assert check(make_tool(rasters(measure, **fields), time=[term(factor("n"))])) == []
+
+
+def test_aggregation_needed_without_default(check):
+    tool = make_tool(rasters("eo:BandCount"), time=[term(factor("n"))])
+    assert messages(check(tool)) == [
+        "measure eo:BandCount has no default aggregation: on an array of Files, add one, e.g. aggregation: rd:Max"
+    ]
+
+
+def test_aggregation_must_be_an_aggregation(check):
+    tool = make_tool(rasters("eo:PixelCount", aggregation="rd:Linear"), time=[term(factor("n"))])
+    assert messages(check(tool)) == [
+        "aggregation rd:Linear is not a rd:Aggregation: use rd:Sum, rd:Max, rd:Mean or rd:Median"
+    ]
+
+
+def test_aggregation_only_on_arrays_of_files(check):
+    tool = make_tool({"mask": raster({**PIXELS, "aggregation": "rd:Sum"})}, time=[term(factor("n"))])
+    assert messages(check(tool)) == ["aggregation is only for an input that is an array of Files (File[])"]
+
+
+def test_no_aggregation_of_the_whole_array(check):
+    tool = make_tool(rasters("rd:ArrayLength", aggregation="rd:Sum"), time=[term(factor("n"))])
+    assert messages(check(tool)) == ["measure rd:ArrayLength is taken from the whole array: no aggregation"]
+
+
 # ---- demands
 
 

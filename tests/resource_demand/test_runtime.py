@@ -6,16 +6,19 @@ import gc
 import json
 
 import pytest
+from cwltool.context import RuntimeContext
 from rdflib import Namespace
 
 from sos_cwl.core.cli import runner
 from sos_cwl.core.extension import Extension, Verdict
-from sos_cwl.extensions.resource_demand import ResourceDemandExtension
+from sos_cwl.extensions.resource_demand import Document, ResourceDemandExtension
 from sos_cwl.extensions.resource_demand.annotations import Port, Variable
-from sos_cwl.extensions.resource_demand.measures import DirectMeasure
+from sos_cwl.extensions.resource_demand.measure_factory import MeasureFactory
+from sos_cwl.extensions.resource_demand.measures import AggregatedMeasure, Aggregation, DirectMeasure, Measurement
+from sos_cwl.extensions.resource_demand.probes import ProbedMeasure, Prober
 from sos_cwl.extensions.resource_demand.vocabulary import RD
 
-from .conftest import EXAMPLES
+from .conftest import DEFAULT_PROBES, EXAMPLES
 
 EO = Namespace("https://dfg-sos.github.io/ontologies/eo-formats#")
 
@@ -42,7 +45,7 @@ def test_generic_measures_are_taken(tmp_path):
     [record] = demands(records)
     assert record["variables"] == {
         "k": {"port": "times", "measure": str(RD.Value), "value": 3},
-        "b": {"port": "files", "measure": str(RD.FileSize), "value": 4 + 6},
+        "b": {"port": "files", "measure": str(RD.FileSize), "value": 4 + 6, "aggregation": str(RD.Sum)},
         "m": {"port": "files", "measure": str(RD.ArrayLength), "value": 2},
     }
     assert record["source"] == "hints"
@@ -131,24 +134,88 @@ def test_log_needs_a_trace(tmp_path, capsys):
         (DirectMeasure.ARRAY_LENGTH, [1, 2, 3], 3),
         (DirectMeasure.ARRAY_LENGTH, "abc", None),
         (DirectMeasure.FILE_SIZE, {"class": "File", "size": 7}, 7),
-        (DirectMeasure.FILE_SIZE, [{"class": "File", "size": 7}, {"class": "File", "size": 1}], 8),
-        (DirectMeasure.FILE_SIZE, [], None),
+        (DirectMeasure.FILE_SIZE, None, None),
         (DirectMeasure.FILE_SIZE, {"class": "File", "location": "https://example.org/x.tif"}, None),
     ],
 )
 def test_direct_measures(measure, value, expected):
-    var = Variable("p", "x", measure, {})
-    assert measure.take(var, Port("p", "File"), value).value == expected
+    assert measure.take(value).value == expected
+
+
+# ---- arrays of Files
+
+
+def sized(*sizes):
+    return [{"class": "File", "size": size} for size in sizes]
 
 
 @pytest.mark.parametrize(
-    ("measure_iri", "instrument"),
+    ("aggregation", "value", "expected"),
     [
-        (RD.FileSize, DirectMeasure.FILE_SIZE),
-        (EO.PixelCount, None),  # domain measures are not taken yet
-        (RD.DerivedMeasure, None),  # without --resource-demand-probes
+        (Aggregation.SUM, sized(4, 1, 7), 12),
+        (Aggregation.MAX, sized(4, 1, 7), 7),
+        (Aggregation.MEAN, sized(4, 1, 7), 4),
+        (Aggregation.MEDIAN, sized(4, 1, 7, 9), 5.5),
+        (Aggregation.MAX, [], 0),
+        (Aggregation.SUM, None, None),  # an optional array without a value
+        (Aggregation.SUM, [*sized(4), {"class": "File"}], None),  # one File without a value
     ],
 )
-def test_the_instrument_of_a_variable(measure_iri, instrument):
-    var = Variable("p", "x", str(measure_iri), {})
-    assert ResourceDemandExtension().instrument(var) is instrument
+def test_per_file(aggregation, value, expected):
+    assert AggregatedMeasure(DirectMeasure.FILE_SIZE, aggregation).take(value).value == expected
+
+
+def test_probe_errors_and_durations_are_combined():
+    taken = [Measurement(1, 10.0), Measurement(None, 5.0, "boom"), Measurement(None, 5.0, "boom")]
+    assert Measurement.combined(taken, Aggregation.SUM) == Measurement(None, 20.0, "boom")
+
+
+FILES = Port("p", "array", items="File")
+FILE = Port("p", "File")
+EO_GRAPH = Document.load(EXAMPLES / "count-features.cwl").schemas[0]
+
+
+def variable(port, measure_iri, **fields):
+    return Variable(port, "x", str(measure_iri), fields)
+
+
+@pytest.mark.parametrize(
+    ("var", "measure"),
+    [
+        (variable(FILE, RD.FileSize), DirectMeasure.FILE_SIZE),
+        (variable(FILES, RD.FileSize), AggregatedMeasure(DirectMeasure.FILE_SIZE, Aggregation.SUM)),  # its default
+        (
+            variable(FILES, RD.FileSize, aggregation=str(RD.Max)),
+            AggregatedMeasure(DirectMeasure.FILE_SIZE, Aggregation.MAX),
+        ),
+        (variable(FILES, RD.ArrayLength), DirectMeasure.ARRAY_LENGTH),
+        (variable(FILE, EO.PixelCount), None),  # without --resource-demand-probes
+        (variable(FILE, RD.DerivedMeasure, probe="p.cwl"), None),  # without --resource-demand-probes
+    ],
+)
+def test_the_measure_of_a_variable(var, measure):
+    assert MeasureFactory(None, EO_GRAPH).create(var) == measure
+
+
+def test_the_default_probe_of_a_domain_measure():
+    prober = Prober(RuntimeContext())
+    factory = MeasureFactory(prober, EO_GRAPH)
+    pixel_count = ProbedMeasure(prober, DEFAULT_PROBES + "v0.1.0/eo/pixel-count.cwl", "File")
+    band_count = ProbedMeasure(prober, DEFAULT_PROBES + "v0.1.0/eo/band-count.cwl", "File")
+    assert factory.create(variable(FILE, EO.PixelCount)) == pixel_count
+    assert factory.create(variable(FILES, EO.PixelCount)) == AggregatedMeasure(pixel_count, Aggregation.SUM)
+    with_max = variable(FILES, EO.BandCount, aggregation=str(RD.Max))
+    assert factory.create(with_max) == AggregatedMeasure(band_count, Aggregation.MAX)
+    assert factory.create(variable(FILES, EO.BandCount)) is None  # it has no default
+    prober.close()
+
+
+def test_files_are_probed_one_by_one_and_aggregated(tmp_path, stand_in_probes):
+    rc, records = run(tmp_path, "count-features.cwl", "count-features.yml", "--resource-demand-probes")
+    assert rc == 0
+    [record] = demands(records)
+    sizes = [(EXAMPLES / "jobs" / name).stat().st_size for name in ("a.txt", "b.txt")]
+    total, largest = record["variables"]["f"], record["variables"]["l"]
+    assert (total["value"], total["aggregation"]) == (sum(sizes), str(RD.Sum))  # eo:FeatureCount's default
+    assert (largest["value"], largest["aggregation"]) == (max(sizes), str(RD.Max))
+    assert total["probe_ms"] > 0

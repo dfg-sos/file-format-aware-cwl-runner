@@ -63,7 +63,7 @@ def describe(ann: ToolAnnotation, vocabulary: Vocabulary, base: Path) -> list[st
     per demand (`ram: O(n)`)."""
     lines = [relative(ann.tool_id, base)]
     for var in ann.variables.values():
-        port = shortname(var.port)
+        port = shortname(var.port.id)
         measure_name = vocabulary.qname(var.measure)
         probe = f" via {relative(var.probe, base)}" if var.probe else ""
         aggregation = f"{vocabulary.qname(var.aggregation)} of " if var.aggregation else ""
