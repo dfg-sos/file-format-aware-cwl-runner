@@ -4,10 +4,11 @@ Design time (`sos-cwl-lint`): read the annotations of every CommandLineTool, val
 the SHACL shapes (`shapes.ttl`) against the SOS vocabularies, and show each demand in Big O notation.
 
 Run time (`--resource-demand log`, needs `--trace`): for every job of an annotated tool, measure the complexity
-variables that can be measured from the job's inputs before it runs (with `--resource-demand-probes` also derived
-measures, by running their probes); after its command ran, add a `demand` record to the run trace with the
-annotated demands, the variables and what was measured of the command (time, peak memory). These are the samples an
-estimator fits its coefficients to, also of killed commands. Nothing is changed in the job.
+variables that can be measured from the job's inputs before it runs (on an array of Files, per File and aggregated;
+with `--resource-demand-probes` also derived and domain measures, by running their probes); after its command ran,
+add a `demand` record to the run trace with the annotated demands, the variables and what was measured of the
+command (time, peak memory). These are the samples an estimator fits its coefficients to, also of killed commands.
+Nothing is changed in the job.
 """
 
 from __future__ import annotations
@@ -27,10 +28,11 @@ from cwltool.process import shortname
 from sos_cwl.core import helpers
 from sos_cwl.core.extension import Extension, JobContext, LintResult, UsageError, Verdict
 
-from . import probes
 from .annotations import ToolAnnotation, Variable
 from .lint import lint_document
-from .measures import DirectMeasure, Instrument, Measurement
+from .measure_factory import MeasureFactory
+from .measures import AggregatedMeasure, Measure, Measurement
+from .probes import Prober
 from .vocabulary import RD_VERSION, release_url
 
 _logger = logging.getLogger("cwltool")
@@ -49,7 +51,8 @@ class ResourceDemandExtension(Extension):
 
     def __init__(self) -> None:
         self.tools: dict[str, ToolAnnotation] = {}  # tool id -> annotation, annotated tools only
-        self.prober: probes.Prober | None = None  # with --resource-demand-probes
+        self.measures: dict[str, dict[str, Measure | None]] = {}  # tool id -> symbol -> how it is taken
+        self.prober: Prober | None = None  # with --resource-demand-probes
         # job -> its variables, from before_job to after_job. Weak: after_job does not run for every job
         # (another extension rejected it, or its command could not be started); then the entry goes with the job.
         self.variables: WeakKeyDictionary[JobContext, dict[str, Any]] = WeakKeyDictionary()
@@ -67,8 +70,9 @@ class ResourceDemandExtension(Extension):
         group.add_argument(
             "--resource-demand-probes",
             action="store_true",
-            help="Run the probe of every derived measure (rd:DerivedMeasure) on the job's input, before the job; "
-            "without, their value is null. Needs --resource-demand log.",
+            help="Run the probe of every derived measure (rd:DerivedMeasure) on the job's input, and the default "
+            "probe of every domain measure (rd:defaultProbe) on each of its Files, before the job; without, their "
+            "value is null. Needs --resource-demand log.",
         )
 
     def configure(self, args: argparse.Namespace) -> None:
@@ -78,7 +82,7 @@ class ResourceDemandExtension(Extension):
         if args.resource_demand_probes:
             if self.mode != Mode.LOG:
                 raise UsageError("--resource-demand-probes needs --resource-demand log")
-            self.prober = probes.Prober(RuntimeContext(vars(args)))
+            self.prober = Prober(RuntimeContext(vars(args)))
 
     @property
     def active(self) -> bool:
@@ -92,12 +96,15 @@ class ResourceDemandExtension(Extension):
             _logger.warning("[resource demand] %s: %s", shortname(ann.tool_id), finding.message)
         if ann.annotated:
             self.tools[ann.tool_id] = ann
+            factory = MeasureFactory(self.prober, tool.formatgraph)
+            self.measures[ann.tool_id] = {symbol: factory.create(var) for symbol, var in ann.variables.items()}
 
     def before_job(self, ctx: JobContext) -> Verdict:
         ann = self.tools.get(ctx.tool.tool["id"])
         if ann is None:
             return Verdict.ok()
-        self.variables[ctx] = {symbol: self.variable(ann, var, ctx) for symbol, var in ann.variables.items()}
+        measures = self.measures[ann.tool_id]
+        self.variables[ctx] = {s: self.variable(var, measures[s], ctx) for s, var in ann.variables.items()}
         return Verdict.ok()
 
     def after_job(self, ctx: JobContext, outputs: Mapping[str, Any] | None) -> Verdict:
@@ -115,25 +122,16 @@ class ResourceDemandExtension(Extension):
         )
         return Verdict.ok()
 
-    def variable(self, ann: ToolAnnotation, var: Variable, ctx: JobContext) -> dict[str, Any]:
-        """The variable's entry in the `demand` record: its port, measure and value (and how the probe went)."""
-        port = shortname(var.port)
-        value = ctx.inputs.get(port)
-        instrument = self.instrument(var)
-        taken = instrument.take(var, ann.ports[var.port], value) if instrument else Measurement(None)
-        entry: dict[str, Any] = {"port": port, "measure": var.measure, "value": taken.value}
-        if taken.duration_ms is not None:
-            entry["probe_ms"] = taken.duration_ms
-        if taken.error:
-            _logger.warning("[resource demand] %s: %s", ctx.step, taken.error)
-            entry["error"] = taken.error
+    def variable(self, var: Variable, measure: Measure | None, ctx: JobContext) -> dict[str, Any]:
+        """The variable's entry in the `demand` record: its port, measure and value (and how the probes went)."""
+        port = shortname(var.port.id)
+        measurement = measure.take(ctx.inputs.get(port)) if measure else Measurement(None)
+        if measurement.error:
+            _logger.warning("[resource demand] %s: %s", ctx.step, measurement.error)
+        entry = {"port": port, "measure": var.measure, **measurement.as_record()}
+        if isinstance(measure, AggregatedMeasure):
+            entry["aggregation"] = measure.aggregation
         return entry
-
-    def instrument(self, var: Variable) -> Instrument | None:
-        """Its probe (with --resource-demand-probes), or its direct measure; None if it cannot be taken yet."""
-        if var.probe and self.prober:
-            return self.prober
-        return DirectMeasure(var.measure) if var.measure in DirectMeasure else None
 
     def close(self) -> None:
         if self.prober:

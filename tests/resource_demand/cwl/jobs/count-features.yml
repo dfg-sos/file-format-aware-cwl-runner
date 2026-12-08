@@ -1,0 +1,3 @@
+layers:
+  - {class: File, path: a.txt, format: "https://dfg-sos.github.io/ontologies/eo-formats#GeoJSON"}
+  - {class: File, path: b.txt, format: "https://dfg-sos.github.io/ontologies/eo-formats#GeoJSON"}

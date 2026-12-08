@@ -86,9 +86,9 @@ def _broken_probes(annotations: Iterable[ToolAnnotation]) -> list[Finding]:
         for var in ann.variables.values():
             if var.probe:
                 try:
-                    Probe.load(var.probe, ann.ports[var.port])
+                    Probe.load(var.probe, var.port.type)
                 except ProbeError as exc:
-                    findings.append(Finding(Severity.ERROR, var.port, str(exc)))
+                    findings.append(Finding(Severity.ERROR, var.port.id, str(exc)))
     return findings
 
 
@@ -133,8 +133,8 @@ def _add_ports(graph: Graph, tool: URIRef, ann: ToolAnnotation) -> None:
 
 def _add_variables(graph: Graph, ann: ToolAnnotation) -> None:
     for var in ann.variables.values():
-        v = _child(var.port, "complexityVariables", var.symbol)
-        graph.add((URIRef(var.port), RD.complexityVariables, v))
+        v = _child(var.port.id, "complexityVariables", var.symbol)
+        graph.add((URIRef(var.port.id), RD.complexityVariables, v))
         graph.add((v, RD.symbol, Literal(var.symbol)))
         graph.add((v, RD.measure, _node(var.measure)))
         for key, value in var.fields.items():

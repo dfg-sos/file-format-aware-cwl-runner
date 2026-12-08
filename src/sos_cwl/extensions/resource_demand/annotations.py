@@ -6,7 +6,7 @@ Annotation (see the resource-demand vocabulary):
       raster:
         type: File
         format: eo:GeoTIFF
-        rd:complexityVariables: [{symbol: n, measure: eo:PixelCount}]
+        rd:complexityVariables: [{symbol: n, measure: eo:PixelCount}]  # File[]: also `aggregation: rd:Max`
     hints:
       ResourceRequirement:
         rd:ramDemand:  [{n: rd:Linear}]         # a sum of terms, each {symbol: complexity class, ...}
@@ -82,14 +82,20 @@ class Port:
 
 @dataclass(frozen=True)
 class Variable:
-    port: str  # input id
+    port: Port  # the input it is declared on
     symbol: str  # unique within the tool
     measure: str  # IRI of a rd:Measure subclass (checked by the SHACL shapes)
-    fields: Mapping[str, Any]  # the other keys as written: probe (+ anything unexpected)
+    fields: Mapping[str, Any]  # the other keys as written: probe, aggregation (+ anything unexpected)
 
     @property
     def probe(self) -> str | None:
         value = self.fields.get("probe")
+        return value if isinstance(value, str) else None
+
+    @property
+    def aggregation(self) -> str | None:
+        """IRI of a rd:Aggregation (checked by the SHACL shapes)."""
+        value = self.fields.get("aggregation")
         return value if isinstance(value, str) else None
 
 
@@ -133,7 +139,7 @@ class ToolAnnotation:
             ports[port.id] = port
             if (declared := param.get(COMPLEXITY_VARIABLES)) is None:
                 continue
-            for var in _variables(port.id, declared, tool_id, namespaces, findings):
+            for var in _variables(port, declared, tool_id, namespaces, findings):
                 if var.symbol in variables:
                     msg = f"symbol {var.symbol} is declared more than once in this tool"
                     findings.append(Finding(Severity.ERROR, port.id, msg))
@@ -145,22 +151,23 @@ class ToolAnnotation:
 
 
 def _variables(
-    port: str, declared: Any, tool_id: str, namespaces: Mapping[str, str], findings: list[Finding]
+    port: Port, declared: Any, tool_id: str, namespaces: Mapping[str, str], findings: list[Finding]
 ) -> list[Variable]:
     """The rd:complexityVariables of one input; malformed variables are reported and skipped."""
     if not isinstance(declared, list):
-        findings.append(Finding(Severity.ERROR, port, "rd:complexityVariables must be a list of {symbol, measure}"))
+        msg = "rd:complexityVariables must be a list of {symbol, measure}"
+        findings.append(Finding(Severity.ERROR, port.id, msg))
         return []
     variables = []
     for index, item in enumerate(declared):
         if not isinstance(item, Mapping):
-            findings.append(Finding(Severity.ERROR, port, f"rd:complexityVariables[{index}] must be a mapping"))
+            findings.append(Finding(Severity.ERROR, port.id, f"rd:complexityVariables[{index}] must be a mapping"))
             continue
         fields = {key: expand(value, namespaces) for key, value in item.items()}
         symbol, measure = fields.pop("symbol", None), fields.pop("measure", None)
         if not isinstance(symbol, str) or not isinstance(measure, str):
             msg = f"rd:complexityVariables[{index}] needs a symbol and a measure"
-            findings.append(Finding(Severity.ERROR, port, msg))
+            findings.append(Finding(Severity.ERROR, port.id, msg))
             continue
         if isinstance(fields.get("probe"), str):
             fields["probe"] = urljoin(tool_id, fields["probe"])

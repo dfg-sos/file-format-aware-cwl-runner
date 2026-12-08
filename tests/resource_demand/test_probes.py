@@ -10,12 +10,10 @@ import pytest
 
 from sos_cwl.core.cli import lint, runner
 from sos_cwl.extensions.resource_demand import ResourceDemandExtension, probes
-from sos_cwl.extensions.resource_demand.annotations import Port, Variable
 
 from .conftest import EO_FORMATS, EXAMPLES
 
 PROBE = EXAMPLES / "probes" / "cloud-fraction.cwl"
-SCENE = Port(id="scene", kind="File")
 
 
 def probe(
@@ -37,7 +35,7 @@ def probe(
 
 
 def test_the_example_probe_keeps_the_contract():
-    loaded = probes.Probe.load(PROBE.as_uri(), SCENE)
+    loaded = probes.Probe.load(PROBE.as_uri(), "File")
     assert (loaded.input, loaded.output) == ("scene", "value")
 
 
@@ -45,7 +43,7 @@ def test_the_example_probe_keeps_the_contract():
     ("inputs", "outputs", "message"),
     [
         ("scene: File, extra: int", None, "needs exactly one input, has 2"),
-        ("n: int", None, "input is int, the annotated input is File"),
+        ("n: int", None, "input is int, but it is run on File"),
         (None, "a: float, b: float", "needs exactly one output, has 2"),
         (None, "value: string", "output must be a number (int, long, float, double), is string"),
     ],
@@ -53,18 +51,17 @@ def test_the_example_probe_keeps_the_contract():
 def test_contract(tmp_path, inputs, outputs, message):
     args = {k: v for k, v in {"inputs": inputs, "outputs": outputs}.items() if v}
     with pytest.raises(probes.ProbeError, match=re.escape(message)):
-        probes.Probe.load(probe(tmp_path, **args), SCENE)
+        probes.Probe.load(probe(tmp_path, **args), "File")
 
 
 def test_array_inputs_must_match():
-    files = Port(id="files", kind="array", items="File")
-    with pytest.raises(probes.ProbeError, match=r"input is File, the annotated input is File\[\]"):
-        probes.Probe.load(PROBE.as_uri(), files)
+    with pytest.raises(probes.ProbeError, match=r"input is File, but it is run on File\[\]"):
+        probes.Probe.load(PROBE.as_uri(), "File[]")
 
 
 def test_a_missing_probe(tmp_path):
     with pytest.raises(probes.ProbeError, match="probe missing.cwl cannot be loaded"):
-        probes.Probe.load((tmp_path / "missing.cwl").as_uri(), SCENE)
+        probes.Probe.load((tmp_path / "missing.cwl").as_uri(), "File")
 
 
 def test_lint_reports_a_broken_probe(tmp_path, capsys):
@@ -101,23 +98,25 @@ def run(tmp_path, *argv):
     return rc, demand["variables"]
 
 
-def test_probes_are_run_on_request(tmp_path):
+def test_probes_are_run_on_request(tmp_path, stand_in_probes):
     rc, variables = run(tmp_path, "--resource-demand-probes")
     assert rc == 0
-    c = variables["c"]
+    c, n = variables["c"], variables["n"]
     assert (c["port"], c["value"]) == ("scene", 0.25)
     assert c["probe_ms"] > 0 and "error" not in c
+    assert n["value"] == (EXAMPLES / "jobs" / "mask.tif").stat().st_size  # eo:PixelCount's default probe
     assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["masked.tif"]  # nothing of the probe
 
 
-def test_without_the_flag_derived_measures_have_no_value(tmp_path):
+def test_without_the_flag_probed_measures_have_no_value(tmp_path):
     rc, variables = run(tmp_path)
     assert rc == 0
     assert variables["c"]["value"] is None and "probe_ms" not in variables["c"]
+    assert variables["n"]["value"] is None and "probe_ms" not in variables["n"]
 
 
 def test_a_failing_probe_does_not_fail_the_job(tmp_path, monkeypatch):
-    def fail(self, iri, port, value):
+    def fail(self, probe_iri, value_type, value):
         raise probes.ProbeError("probe cloud-fraction.cwl failed: boom")
 
     monkeypatch.setattr(probes.Prober, "_call", fail)
@@ -135,17 +134,17 @@ def test_a_failing_probe_does_not_fail_the_job(tmp_path, monkeypatch):
 def test_each_value_is_probed_once(tmp_path, monkeypatch):
     calls = []
 
-    def count(self, iri, port, value):
-        calls.append(iri)
+    def count(self, probe_iri, value_type, value):
+        calls.append(probe_iri)
         return 1
 
     monkeypatch.setattr(probes.Prober, "_call", count)
     prober = probes.Prober(probes.RuntimeContext())
     scene = {"class": "File", "location": "file:///data/a.tif", "path": "/var/lib/cwl/stg1/a.tif"}
-    var = Variable("scene", "c", "rd:DerivedMeasure", {"probe": "p.cwl"})
-    prober.take(var, SCENE, scene)
-    prober.take(var, SCENE, {**scene, "path": "/var/lib/cwl/stg2/a.tif"})  # staged elsewhere, same file
-    prober.take(var, SCENE, {**scene, "location": "file:///data/b.tif"})
+    prober.measure("p.cwl", "File", scene)
+    prober.measure("p.cwl", "File", {**scene, "path": "/var/lib/cwl/stg2/a.tif"})  # staged elsewhere, same file
+    prober.measure("p.cwl", "File", {**scene, "location": "file:///data/b.tif"})
+    assert prober.measure("p.cwl", "File", None).value is None  # an optional input without a value
     prober.close()
     assert len(calls) == 2
 

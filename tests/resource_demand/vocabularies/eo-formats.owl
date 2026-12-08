@@ -10,13 +10,13 @@
   xmlns:rd="https://dfg-sos.github.io/ontologies/resource-demand#"
 >
   <owl:Ontology rdf:about="https://dfg-sos.github.io/ontologies/eo-formats">
-    <owl:versionInfo>1.2.0</owl:versionInfo>
-    <owl:versionIRI rdf:resource="https://dfg-sos.github.io/ontologies/releases/eo-formats/1.2.0/eo-formats.owl"/>
-    <owl:priorVersion rdf:resource="https://dfg-sos.github.io/ontologies/releases/eo-formats/1.1.0/eo-formats.owl"/>
+    <owl:versionInfo>1.4.0</owl:versionInfo>
+    <owl:versionIRI rdf:resource="https://dfg-sos.github.io/ontologies/releases/eo-formats/1.4.0/eo-formats.owl"/>
+    <owl:priorVersion rdf:resource="https://dfg-sos.github.io/ontologies/releases/eo-formats/1.3.0/eo-formats.owl"/>
     <owl:imports rdf:resource="https://dfg-sos.github.io/ontologies/releases/cwl/1.0.0/cwl.owl"/>
-    <owl:imports rdf:resource="https://dfg-sos.github.io/ontologies/releases/resource-demand/1.1.0/resource-demand.owl"/>
+    <owl:imports rdf:resource="https://dfg-sos.github.io/ontologies/releases/resource-demand/1.5.0/resource-demand.owl"/>
     <dcterms:title>SOS Earth Observation vocabulary</dcterms:title>
-    <dcterms:description>Earth Observation / GIS vocabulary. File formats: a taxonomy of EO file formats (GeoTIFF, COG, Shapefile, GeoJSON, ...) under the abstract classes Raster and Vector; format compatibility follows rdfs:subClassOf. File metadata: the fields sos:expectedCRS and sos:expectedGeometryType, defined in the imported cwl vocabulary. Measures: quantities of raster and vector files (pixel count, feature count, ...) that a runner probes from an input file, for use as complexity variables (rd:complexityVariables of the imported resource-demand vocabulary); each states with rd:appliesToFormat which formats it can be taken from. Declare in a CWL document with $namespaces: {eo: "https://dfg-sos.github.io/ontologies/eo-formats#"}.</dcterms:description>
+    <dcterms:description>Earth Observation / GIS vocabulary. File formats: a taxonomy of EO file formats (GeoTIFF, COG, Shapefile, GeoJSON, ...) under the abstract classes Raster and Vector; format compatibility follows rdfs:subClassOf. File metadata: the fields sos:expectedCRS and sos:expectedGeometryType, defined in the imported cwl vocabulary. Measures: quantities of raster and vector files (pixel count, feature count, ...) that a runner probes from an input file, for use as complexity variables (rd:complexityVariables of the imported resource-demand vocabulary); each states with rd:appliesToFormat which formats it can be taken from, with rd:defaultProbe the CWL tool that takes it (a released version from https://dfg-sos.github.io/parametric-dependency-probes/), and with rd:defaultAggregation how its values over an array of files are combined. Declare in a CWL document with $namespaces: {eo: "https://dfg-sos.github.io/ontologies/eo-formats#"}.</dcterms:description>
     <dcterms:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
     <dcterms:publisher>DFG project SOS</dcterms:publisher>
     <rdfs:seeAlso rdf:resource="https://github.com/dfg-sos/ontologies"/>
@@ -48,8 +48,9 @@
   <owl:Class rdf:about="https://dfg-sos.github.io/ontologies/eo-formats#BandCount">
     <rdfs:label>Band count</rdfs:label>
     <rdfs:subClassOf rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Measure"/>
-    <rdfs:comment>Number of bands of a raster.</rdfs:comment>
+    <rdfs:comment>Number of bands of a raster. It has no rd:defaultAggregation: on an array of rasters (File[]) the complexity variable states one, e.g. aggregation: rd:Max.</rdfs:comment>
     <rd:appliesToFormat rdf:resource="https://dfg-sos.github.io/ontologies/eo-formats#Raster"/>
+    <rd:defaultProbe rdf:resource="https://dfg-sos.github.io/parametric-dependency-probes/v0.1.0/eo/band-count.cwl"/>
     <rd:readsContent rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">false</rd:readsContent>
   </owl:Class>
   <owl:Class rdf:about="https://dfg-sos.github.io/ontologies/eo-formats#COG">
@@ -108,6 +109,8 @@
     <rdfs:subClassOf rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Measure"/>
     <rdfs:comment>Number of features of a vector file (all layers). Stored in the header of most formats (Shapefile, GeoPackage); text formats such as GeoJSON need a full parse.</rdfs:comment>
     <rd:appliesToFormat rdf:resource="https://dfg-sos.github.io/ontologies/eo-formats#Vector"/>
+    <rd:defaultAggregation rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Sum"/>
+    <rd:defaultProbe rdf:resource="https://dfg-sos.github.io/parametric-dependency-probes/v0.1.0/eo/feature-count.cwl"/>
     <rd:readsContent rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">false</rd:readsContent>
   </owl:Class>
   <owl:Class rdf:about="https://dfg-sos.github.io/ontologies/eo-formats#GIS">
@@ -257,6 +260,8 @@
     <rdfs:subClassOf rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Measure"/>
     <rdfs:comment>Width times height of a raster, per band (not multiplied by the band count).</rdfs:comment>
     <rd:appliesToFormat rdf:resource="https://dfg-sos.github.io/ontologies/eo-formats#Raster"/>
+    <rd:defaultAggregation rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Sum"/>
+    <rd:defaultProbe rdf:resource="https://dfg-sos.github.io/parametric-dependency-probes/v0.1.0/eo/pixel-count.cwl"/>
     <rd:readsContent rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">false</rd:readsContent>
   </owl:Class>
   <owl:Class rdf:about="https://dfg-sos.github.io/ontologies/eo-formats#Raster">
@@ -294,6 +299,8 @@
     <rdfs:subClassOf rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Measure"/>
     <rdfs:comment>Number of pixels of band 1 that are not the band's nodata value, or not 0 if the band has no nodata value. For a binary mask (e.g. a settlement footprint) this is the number of foreground pixels, i.e. how much of the area is covered.</rdfs:comment>
     <rd:appliesToFormat rdf:resource="https://dfg-sos.github.io/ontologies/eo-formats#Raster"/>
+    <rd:defaultAggregation rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Sum"/>
+    <rd:defaultProbe rdf:resource="https://dfg-sos.github.io/parametric-dependency-probes/v0.1.0/eo/valid-pixel-count.cwl"/>
     <rd:readsContent rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</rd:readsContent>
   </owl:Class>
   <owl:Class rdf:about="https://dfg-sos.github.io/ontologies/eo-formats#Vector">
@@ -304,8 +311,10 @@
   <owl:Class rdf:about="https://dfg-sos.github.io/ontologies/eo-formats#VertexCount">
     <rdfs:label>Vertex count</rdfs:label>
     <rdfs:subClassOf rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Measure"/>
-    <rdfs:comment>Total number of vertices of all geometries of a vector file. Reflects geometric complexity, which feature count does not (one detailed polygon vs. many simple ones).</rdfs:comment>
+    <rdfs:comment>Total number of vertices of all geometries of a vector file (all layers), as stored: a closed ring counts its closing vertex, a point counts 1. Reflects geometric complexity, which feature count does not (one detailed polygon vs. many simple ones).</rdfs:comment>
     <rd:appliesToFormat rdf:resource="https://dfg-sos.github.io/ontologies/eo-formats#Vector"/>
+    <rd:defaultAggregation rdf:resource="https://dfg-sos.github.io/ontologies/resource-demand#Sum"/>
+    <rd:defaultProbe rdf:resource="https://dfg-sos.github.io/parametric-dependency-probes/v0.1.0/eo/vertex-count.cwl"/>
     <rd:readsContent rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</rd:readsContent>
   </owl:Class>
   <owl:Class rdf:about="https://dfg-sos.github.io/ontologies/eo-formats#WKB">
