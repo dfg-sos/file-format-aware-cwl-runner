@@ -118,6 +118,7 @@ A probe is a `CommandLineTool` with exactly one input and exactly one numeric ou
 
 The runner runs it before the job with cwltool's Python API, staged and containerised like any step
 with the run's settings; its outputs go to a temporary directory. Each value is probed once per run.
+A released probe (a URL with a version folder, `/v0.1.0/`) is downloaded once into the cache, like `rd:`.
 A broken or failing probe never fails the job: the value is `null`, the record gets `error`. Probing
 counts towards the `hook` record; cwltool's overhead makes even a trivial probe take about a second.
 
@@ -126,12 +127,13 @@ counts towards the `hook` record; cwltool's overhead makes even a trivial probe 
 uv run pytest tests/resource_demand
 ```
 No network needed: [`tests/resource_demand/vocabularies/`](../../tests/resource_demand/vocabularies/)
-holds the rd release and `eo-formats.owl`, which the examples name in `$schemas`; the EO default
-probes are replaced by a stand-in ([`byte-count.cwl`](../../tests/resource_demand/cwl/probes/byte-count.cwl)).
+holds the rd release and `eo-formats.owl`, which the examples name in `$schemas`. The tests' cache holds the
+rd release and, in place of the EO default probes, a stand-in
+([`byte-count.cwl`](../../tests/resource_demand/cwl/probes/byte-count.cwl)).
 
 ## Not yet covered
 - `ResourceRequirement` of a workflow or step; only the tool's own is read.
-- Default probes are loaded from their URL in every run, not cached; lint does not check their contract.
+- Lint does not check the contract of default probes.
 - Nested arrays (`File[][]`) are not aggregated.
 - A probe has no time limit, and its input's format is not checked.
 - Big O shorthand (`rd:timeDemand: "O(n * d)"`); only the structured form.

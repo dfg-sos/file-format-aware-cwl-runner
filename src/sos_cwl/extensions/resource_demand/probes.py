@@ -4,7 +4,7 @@ a domain measure's (its rd:defaultProbe) of one File.
 Contract: a CommandLineTool with exactly one input, of the type it is given (the annotated input's, or File), and
 exactly one output, a number (int, long, float or double).
 
-Design time, `Probe.load`: load a probe and report where it breaks the contract.
+Design time, `Probe.load`: load a probe (a released one from the cache) and report where it breaks the contract.
 Run time, `Prober`: run a probe on a job's input value with cwltool's own Python API, so the probe
 gets staging and containers like any step. It never fails the job: a broken or failing probe gives
 no value and an error.
@@ -23,6 +23,7 @@ from cwltool.factory import Factory
 from cwltool.process import Process, shortname
 
 from sos_cwl.core import cwl_helpers
+from sos_cwl.core.cache import cached, is_release
 from sos_cwl.core.cwl_helpers import CWLPortType
 
 from .annotations import Port
@@ -45,7 +46,7 @@ class Probe:
     def load(cls, iri: str, value_type: str) -> Probe:
         """The probe for a value of the given type (`File`, `File[]`, ...); ProbeError names every broken rule."""
         try:
-            process = cwl_helpers.load(iri)
+            process = cwl_helpers.load(cached(iri) if is_release(iri) else iri)
         except Exception as exc:  # cwltool raises several types for missing or invalid documents
             raise ProbeError(f"probe {shortname(iri)} cannot be loaded: {exc}") from exc
         tool = process.tool

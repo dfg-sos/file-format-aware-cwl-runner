@@ -8,11 +8,12 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from rdflib import Graph
 
-from sos_cwl.core import cwl_helpers
+from sos_cwl.core.cache import location
 from sos_cwl.core.extension import Finding
 from sos_cwl.extensions.resource_demand import Document, Vocabulary, validate
-from sos_cwl.extensions.resource_demand.vocabulary import BASE, RD_VERSION, rd_graph, release_url
+from sos_cwl.extensions.resource_demand.vocabulary import RD, RD_VERSION, rd_graph, release_url
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = Path(__file__).resolve().parent / "cwl"
@@ -20,24 +21,19 @@ VOCABULARIES = Path(__file__).resolve().parent / "vocabularies"
 EO_FORMATS = VOCABULARIES / "eo-formats.owl"  # eo-formats 1.4.0, the domain vocabulary of the examples
 RD_OWL = VOCABULARIES / f"resource-demand-{RD_VERSION}.owl"  # the rd release the extension loads by default
 
-# A temporary cache that already holds RD_OWL, so the tests need no network and never write into the repository.
+DEFAULT_PROBES = "https://dfg-sos.github.io/parametric-dependency-probes/"  # the eo: measures' rd:defaultProbe
+STAND_IN_PROBE = EXAMPLES / "probes" / "byte-count.cwl"  # needs neither Docker nor the network
+
+# A temporary cache, so the tests need no network and never write into the repository. It holds the rd release
+# and, in place of the eo: default probes, the stand-in.
 _cache = Path(tempfile.mkdtemp(prefix="sos-cwl-cache-"))
 atexit.register(shutil.rmtree, _cache, ignore_errors=True)
-_release = _cache / release_url(RD_VERSION).removeprefix(BASE)
-_release.parent.mkdir(parents=True)
-shutil.copy(RD_OWL, _release)
 os.environ["SOS_CWL_CACHE"] = str(_cache)
-
-DEFAULT_PROBES = "https://dfg-sos.github.io/parametric-dependency-probes/"  # the eo: measures' rd:defaultProbe
-STAND_IN_PROBE = EXAMPLES / "probes" / "byte-count.cwl"
-
-
-@pytest.fixture
-def stand_in_probes(monkeypatch):
-    """The eo: default probes replaced by a stand-in that needs neither Docker nor the network."""
-    load = cwl_helpers.load
-    stand_in = STAND_IN_PROBE.as_uri()
-    monkeypatch.setattr(cwl_helpers, "load", lambda iri: load(stand_in if str(iri).startswith(DEFAULT_PROBES) else iri))
+_seeds = {release_url(RD_VERSION): RD_OWL}
+_seeds |= {str(probe): STAND_IN_PROBE for probe in Graph().parse(EO_FORMATS).objects(None, RD.defaultProbe)}
+for url, file in _seeds.items():
+    location(url).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(file, location(url))
 
 
 NAMESPACES = {

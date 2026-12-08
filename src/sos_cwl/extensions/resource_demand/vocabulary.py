@@ -1,21 +1,21 @@
 """The vocabularies an annotation is checked against: resource demand (rd:) and the document's domain vocabularies.
 
-rd: is a fixed release (`--resource-demand-vocabulary`, default RD_VERSION), downloaded once into the user's cache:
-releases never change. Domain vocabularies (file formats, domain measures such as eo:PixelCount) are the document's
-own `$schemas`, which cwltool loads for its format checks anyway.
+rd: is a fixed release (`--resource-demand-vocabulary`, default RD_VERSION), downloaded once into the user's cache.
+Domain vocabularies (file formats, domain measures such as eo:PixelCount) are the document's own `$schemas`, which
+cwltool loads for its format checks anyway.
 """
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Iterable, Mapping
 from functools import cache
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
 from rdflib import Graph, Namespace, URIRef
+
+from sos_cwl.core.cache import cached
 
 if TYPE_CHECKING:  # annotations imports RD from here
     from .annotations import Factor, Term
@@ -35,13 +35,6 @@ def release_url(version: str) -> str:
     return f"{BASE}releases/resource-demand/{version}/resource-demand.owl"
 
 
-def cache_dir() -> Path:
-    """`$SOS_CWL_CACHE`, else `$XDG_CACHE_HOME/sos-cwl` (default `~/.cache/sos-cwl`)."""
-    if path := os.environ.get("SOS_CWL_CACHE"):
-        return Path(path)
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "sos-cwl"
-
-
 @cache
 def rd_graph(source: str = RD_VERSION) -> Graph:
     """The rd vocabulary: a release version (downloaded once, then read from the cache), or the URL or path of an
@@ -49,25 +42,12 @@ def rd_graph(source: str = RD_VERSION) -> Graph:
     graph = Graph()
     try:
         if re.fullmatch(r"\d+\.\d+\.\d+", source):
-            graph.parse(data=_cached_release(source), format="xml")
+            graph.parse(cached(release_url(source)), format="xml")
         else:
             graph.parse(source)
     except (OSError, httpx.HTTPError, ValueError) as exc:
         raise VocabularyError(f"cannot load the resource demand vocabulary {source}: {exc}") from exc
     return graph
-
-
-def _cached_release(version: str) -> bytes:
-    url = release_url(version)
-    path = cache_dir() / url.removeprefix(BASE)
-    if not path.exists():
-        response = httpx.get(url, follow_redirects=True, timeout=30)
-        response.raise_for_status()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        partial = path.with_suffix(".partial")
-        partial.write_bytes(response.content)
-        partial.replace(path)  # atomic: a concurrent run never reads half a file
-    return path.read_bytes()
 
 
 class Vocabulary:
