@@ -25,7 +25,7 @@ from cwltool.command_line_tool import CommandLineTool
 from cwltool.context import RuntimeContext
 from cwltool.process import shortname
 
-from sos_cwl.core import helpers
+from sos_cwl.core import cwl_helpers
 from sos_cwl.core.extension import Extension, JobContext, LintResult, UsageError, Verdict
 
 from .annotations import ToolAnnotation, Variable
@@ -91,7 +91,7 @@ class ResourceDemandExtension(Extension):
     def on_tool(self, tool: CommandLineTool) -> None:
         if self.mode == Mode.OFF:
             return
-        ann = ToolAnnotation.from_tool(tool.tool, helpers.namespaces(tool))
+        ann = ToolAnnotation.from_tool(tool.tool, cwl_helpers.namespaces(tool))
         for finding in ann.findings:
             _logger.warning("[resource demand] %s: %s", shortname(ann.tool_id), finding.message)
         if ann.annotated:

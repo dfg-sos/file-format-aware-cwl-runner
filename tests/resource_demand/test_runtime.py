@@ -210,7 +210,7 @@ def test_the_default_probe_of_a_domain_measure():
     prober.close()
 
 
-def test_files_are_probed_one_by_one_and_aggregated(tmp_path, stand_in_probes):
+def test_files_are_probed_one_by_one_and_aggregated(tmp_path):
     rc, records = run(tmp_path, "count-features.cwl", "count-features.yml", "--resource-demand-probes")
     assert rc == 0
     [record] = demands(records)

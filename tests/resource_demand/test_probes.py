@@ -98,7 +98,7 @@ def run(tmp_path, *argv):
     return rc, demand["variables"]
 
 
-def test_probes_are_run_on_request(tmp_path, stand_in_probes):
+def test_probes_are_run_on_request(tmp_path):
     rc, variables = run(tmp_path, "--resource-demand-probes")
     assert rc == 0
     c, n = variables["c"], variables["n"]

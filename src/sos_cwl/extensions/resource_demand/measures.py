@@ -17,7 +17,7 @@ from typing import Any, cast
 from cwl_utils.types import CWLFileType
 from rdflib import Graph, URIRef
 
-from sos_cwl.core.helpers import CWLPortType
+from sos_cwl.core.cwl_helpers import CWLPortType
 
 from .vocabulary import RD
 

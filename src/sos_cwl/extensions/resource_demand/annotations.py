@@ -26,8 +26,8 @@ from enum import StrEnum
 from typing import Any
 from urllib.parse import urljoin
 
+from sos_cwl.core.cwl_helpers import expand
 from sos_cwl.core.extension import Finding, Severity
-from sos_cwl.core.helpers import expand
 
 from .vocabulary import RD
 
