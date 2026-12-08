@@ -139,7 +139,8 @@ rdsh:FormatExpressionShape a sh:NodeShape ;
 # ---------------------------------------------------------------- demands
 
 # A term {n: rd:Linear, ...} is read into one factor per entry, each with exactly one variable (unique within
-# the term) and one complexity string: only the values are checked here.
+# the term) and one complexity string, and the base if the entry is {complexity, base} (other keys are reported
+# while reading): only the values are checked here.
 
 rdsh:FactorShape a sh:NodeShape ;
     sh:targetObjectsOf rd:factors ;
@@ -156,6 +157,22 @@ rdsh:FactorShape a sh:NodeShape ;
                 $this rd:complexity ?value .
                 FILTER (isIRI(?value))
                 FILTER NOT EXISTS { ?value rdfs:subClassOf+ rd:ComplexityClass }
+            }""" ;
+    ] , [
+        sh:message "base {?value} must be a number greater than 1, e.g. {d: {complexity: rd:Exponential, base: 4}}" ;
+        sh:prefixes rdsh: ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:base ?value .
+                FILTER (!isNumeric(?value) || ?value <= 1)
+            }""" ;
+    ] , [
+        sh:message "base is only allowed with rd:Exponential, not with {?value}" ;
+        sh:prefixes rdsh: ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:base ?base ; rd:complexity ?value .
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:Exponential }
             }""" ;
     ] , [
         sh:message "variable {?value} is not declared: add it to rd:complexityVariables of an input of this tool" ;

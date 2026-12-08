@@ -24,7 +24,7 @@ BASE = "https://dfg-sos.github.io/ontologies/"
 RD = Namespace(BASE + "resource-demand#")
 CWL = Namespace("https://w3id.org/cwl/cwl#")
 
-RD_VERSION = "1.2.0"  # demand terms as {symbol: complexity} mappings
+RD_VERSION = "1.5.0"  # factors with rd:base (1.4.0), rd:Aggregation (1.5.0)
 
 
 class VocabularyError(Exception):
@@ -99,9 +99,14 @@ class Vocabulary:
         return " · ".join(f"({p})" if " " in p and "log" not in p else p for p in parts)
 
     def _factor_text(self, factor: Factor) -> str:
-        """`rd:Linearithmic` on `area` -> `area log area` (the vocabulary's `O(n log n)` with n replaced)."""
+        """`rd:Linearithmic` on `area` -> `area log area` (the vocabulary's `O(n log n)` with n replaced).
+
+        rd:Exponential's `O(2^n)` is for the default base: a factor with rd:base 4 gives `4^d`."""
         value = self.graph.value(URIRef(factor.complexity), RD.bigO)
         inner = str(value or "O(?)").removeprefix("O(").removesuffix(")")
+        if factor.base is not None and inner.startswith("2^"):
+            whole = isinstance(factor.base, float) and factor.base.is_integer()
+            inner = f"{int(factor.base) if whole else factor.base}^{inner.removeprefix('2^')}"
         return re.sub(r"\bn\b", factor.variable, inner)
 
     def qname(self, iri: str) -> str:

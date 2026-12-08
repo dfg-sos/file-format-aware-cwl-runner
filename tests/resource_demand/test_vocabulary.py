@@ -47,8 +47,8 @@ def test_a_missing_vocabulary_is_a_vocabulary_error(tmp_path):
         rd_graph(str(tmp_path / "missing.owl"))
 
 
-def F(variable: str, complexity: str) -> Factor:  # noqa: N802
-    return Factor(variable, str(RD[complexity]))
+def F(variable: str, complexity: str, base: object = None) -> Factor:  # noqa: N802
+    return Factor(variable, str(RD[complexity]), base)
 
 
 @pytest.mark.parametrize(
@@ -63,6 +63,11 @@ def F(variable: str, complexity: str) -> Factor:  # noqa: N802
         ([((F("area", "Logarithmic"),))], "O(log area)"),
         ([((F("n", "Constant"), F("d", "Linear")))], "O(d)"),
         ([((F("n", "Linear"),)), ((F("n", "Linear"),))], "O(n)"),
+        ([((F("d", "Exponential"),))], "O(2^d)"),
+        ([((F("d", "Exponential", 4),))], "O(4^d)"),
+        ([((F("d", "Exponential", 4.0),))], "O(4^d)"),
+        ([((F("d", "Exponential", 1.5),))], "O(1.5^d)"),
+        ([((F("f", "Linear"),)), ((F("d", "Exponential", 4),))], "O(f + 4^d)"),
     ],
 )
 def test_big_o(vocabulary, terms, expected):

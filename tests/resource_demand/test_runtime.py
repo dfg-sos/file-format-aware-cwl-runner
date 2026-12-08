@@ -56,6 +56,18 @@ def test_generic_measures_are_taken(tmp_path):
     assert record["measured"]["exit_code"] == 0  # its peak memory may be null: `cat` is too small and short
 
 
+def test_base_is_recorded_only_when_given(tmp_path):
+    rc, records = run(tmp_path, "tiles.cwl", "tiles.yml")
+    assert rc == 0
+    [record] = demands(records)
+    assert record["variables"]["d"]["value"] == 2
+    assert record["demands"]["time"] == [
+        [{"variable": "b", "complexity": str(RD.Linear)}],
+        [{"variable": "d", "complexity": str(RD.Exponential), "base": 4}],
+    ]
+    assert record["demands"]["ram"] == [[]]
+
+
 class Rejecting(Extension):
     name = "rejecting"
     active = True
