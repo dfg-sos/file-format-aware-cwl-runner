@@ -110,7 +110,7 @@ class ResourceDemandExtension(Extension):
             tool=ann.tool_id,
             source=ann.demand_source,
             variables=self.variables.pop(ctx),
-            demands={res: [[asdict(f) for f in term] for term in terms] for res, terms in ann.demands.items()},
+            demands={res: [[f.as_record() for f in term] for term in terms] for res, terms in ann.demands.items()},
             measured=asdict(ctx.measured),
         )
         return Verdict.ok()

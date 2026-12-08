@@ -156,6 +156,8 @@ def _add_demands(graph: Graph, tool: URIRef, ann: ToolAnnotation) -> None:
                 graph.add((t, RD.factors, f))
                 graph.add((f, RD.variable, Literal(factor.variable)))
                 graph.add((f, RD.complexity, _node(factor.complexity)))
+                if factor.base is not None:
+                    graph.add((f, RD.base, Literal(factor.base)))
 
 
 def _child(base: str, *parts: object) -> URIRef:

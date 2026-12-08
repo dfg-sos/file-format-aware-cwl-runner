@@ -36,13 +36,16 @@ inputs:
 - **`ResourceRequirement`** (`hints` or `requirements`) declares *how*, per resource: a list of
   terms that are **added**, each mapping variables to complexity classes that are **multiplied**.
   `{}` is a constant; `k: rd:Constant` says `k` was considered and has no effect.
+- `rd:Exponential` grows as 2^x; a factor gives another base as a mapping:
+  `{d: {complexity: rd:Exponential, base: 4}}` is 4^d (a quadtree of depth d,
+  [example](../../tests/resource_demand/cwl/tiles.cwl)). The base is part of the class, not a coefficient.
 - Plain cwltool accepts and ignores the annotation. Symbols must not be `id`, `name`, `type` or
   `format`, which CWL's loader rewrites into IRIs.
 
 | Vocabulary terms | |
 |---|---|
 | Resources | `rd:ramDemand` (MiB, as `ramMin`), `rd:timeDemand` (seconds, wall clock) |
-| Complexity classes | `rd:Constant`, `Logarithmic`, `Linear`, `Linearithmic`, `Quadratic`, `Cubic`, `Exponential` |
+| Complexity classes | `rd:Constant`, `Logarithmic`, `Linear`, `Linearithmic`, `Quadratic`, `Cubic`, `Exponential` (`rd:base`, default 2) |
 | Direct measures | `rd:Value` (numbers), `rd:ArrayLength` (arrays), `rd:FileSize` (File, File[]) |
 | Domain measures | `rd:Measure` subclasses from `$schemas`, e.g. `eo:PixelCount`, `eo:FeatureCount`; `rd:appliesToFormat` names their formats |
 | Derived measures | `rd:DerivedMeasure` + `probe: probes/x.cwl`, see [Probes](#probes) |
@@ -62,7 +65,7 @@ uv run sos-cwl-lint --extension resource-demand tests/resource_demand/cwl/zonal-
     ram:  O(n + v)
     time: O(b · n + v)
 ```
-The vocabularies: `rd:` is a release, `--resource-demand-vocabulary VERSION` (default `1.2.0`),
+The vocabularies: `rd:` is a release, `--resource-demand-vocabulary VERSION` (default `1.5.0`),
 downloaded once into `~/.cache/sos-cwl/` (or `$SOS_CWL_CACHE`), or the URL or path of an unreleased
 file; domain vocabularies are the document's `$schemas`. The SHACL shapes
 ([`shapes.ttl`](../../src/sos_cwl/extensions/resource_demand/shapes.ttl)) check that
@@ -70,10 +73,12 @@ file; domain vocabularies are the document's `$schemas`. The SHACL shapes
   (`Value` on numbers, ...) and, with `rd:appliesToFormat`, its declared format;
 - `DerivedMeasure` has a `probe` and no other measure has one;
 - every factor names a declared variable and a complexity class; unused variables are warnings;
+- a `base` is a number greater than 1, and only next to `rd:Exponential`;
 - a variable has no unexpected keys (a misspelled `meassure`).
 
 Probes are checked against their [contract](#probes) by loading them. Malformed annotations
-(no `symbol`, a symbol twice, a demand that is not a list of mappings) are reported before SHACL.
+(no `symbol`, a symbol twice, a demand that is not a list of mappings, a factor mapping without
+`complexity` or with another key than `complexity` and `base`) are reported before SHACL.
 
 ## Run time: `demand` records
 ```sh
@@ -86,7 +91,7 @@ uv run sos-cwl-runner --trace run.jsonl --resource-demand log tests/resource_dem
 
 | `record` | Fields |
 |---|---|
-| `demand` | step, job, tool, source (`hints`/`requirements`), variables (`{symbol: {port, measure, value}}`, probed ones also `probe_ms` and `error`), demands (`{ram\|time: [[{variable, complexity}, ...], ...]}`), measured (`{exit_code, command_ms, peak_memory_bytes}`, as in the `job` record) |
+| `demand` | step, job, tool, source (`hints`/`requirements`), variables (`{symbol: {port, measure, value}}`, probed ones also `probe_ms` and `error`), demands (`{ram\|time: [[{variable, complexity}, ...], ...]}`, a factor with `base` only where the annotation gives one), measured (`{exit_code, command_ms, peak_memory_bytes}`, as in the `job` record) |
 
 Each is one sample for fitting the coefficients: the variables, measured before the job, and the measured time
 (`command_ms`) and RAM (`peak_memory_bytes`). Killed commands are samples too. Their `exit_code` is the raw code

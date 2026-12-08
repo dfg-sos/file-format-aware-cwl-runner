@@ -11,6 +11,7 @@ Annotation (see the resource-demand vocabulary):
       ResourceRequirement:
         rd:ramDemand:  [{n: rd:Linear}]         # a sum of terms, each {symbol: complexity class, ...}
         rd:timeDemand: [{n: rd:Linearithmic}]  # whose entries are multiplied
+        # a factor of rd:Exponential may give its base: [{d: {complexity: rd:Exponential, base: 4}}] is 4^d
 
 Extraction only reads the structure; whether the values are allowed is checked by the SHACL
 shapes (`shapes.ttl`). Values are kept as found, with namespace prefixes expanded, so invalid
@@ -20,7 +21,7 @@ values still reach validation and are reported there.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any
 from urllib.parse import urljoin
@@ -32,6 +33,7 @@ from .vocabulary import RD
 
 COMPLEXITY_VARIABLES = str(RD.complexityVariables)
 RESOURCE_REQUIREMENT = "ResourceRequirement"
+FACTOR_KEYS = ("complexity", "base")  # keys of a factor written as a mapping
 
 
 class Resource(StrEnum):
@@ -95,6 +97,11 @@ class Variable:
 class Factor:
     variable: str  # symbol of a complexity variable (declared? checked by the SHACL shapes)
     complexity: str  # IRI of a rd:ComplexityClass subclass (checked by the SHACL shapes)
+    base: Any = None  # rd:base of rd:Exponential as written (checked by the SHACL shapes); None: 2
+
+    def as_record(self) -> dict[str, Any]:
+        """The factor in a `demand` record: `base` only when it was given."""
+        return {key: value for key, value in asdict(self).items() if value is not None}
 
 
 Term = tuple[Factor, ...]  # multiplied; no factors: a constant
@@ -196,16 +203,35 @@ def _has_demands(req: Any) -> bool:
 
 
 def _terms(raw: Any, where: str, tool_id: str, namespaces: Mapping[str, str], findings: list[Finding]) -> list[Term]:
-    """`[{n: rd:Linear}, {d: rd:Quadratic}]` -> the terms n and d^2; malformed terms are reported and skipped."""
+    """`[{n: rd:Linear}, {d: {complexity: rd:Exponential, base: 4}}]` -> the terms n and 4^d; malformed terms are
+    reported and skipped."""
     if not isinstance(raw, list):
         findings.append(Finding(Severity.ERROR, tool_id, f"{where} must be a list of terms {{symbol: complexity}}"))
         return []
     terms = []
     for index, term in enumerate(raw):
-        if not isinstance(term, Mapping) or not all(isinstance(v, str) for v in term.values()):
+        if not isinstance(term, Mapping) or not all(isinstance(v, str | Mapping) for v in term.values()):
             findings.append(
                 Finding(Severity.ERROR, tool_id, f"{where}[{index}] must be a mapping {{symbol: complexity}}")
             )
             continue
-        terms.append(tuple(Factor(str(symbol), expand(cls, namespaces)) for symbol, cls in term.items()))
+        factors = [_factor(str(s), v, f"{where}[{index}]", tool_id, namespaces, findings) for s, v in term.items()]
+        if all(f is not None for f in factors):
+            terms.append(tuple(f for f in factors if f is not None))
     return terms
+
+
+def _factor(
+    symbol: str, value: str | Mapping, where: str, tool_id: str, namespaces: Mapping[str, str], findings: list[Finding]
+) -> Factor | None:
+    """`rd:Linear`, or `{complexity: rd:Exponential, base: 4}`; None (reported) if the mapping is malformed."""
+    if isinstance(value, str):
+        return Factor(symbol, expand(value, namespaces))
+    complexity = value.get("complexity")
+    problems = [] if isinstance(complexity, str) else ["needs a complexity"]
+    problems += [f"unexpected key {key!r}" for key in value if key not in FACTOR_KEYS]
+    if problems:
+        msg = f"{where}: factor {symbol} must be a mapping {{complexity, base}}: " + "; ".join(problems)
+        findings.append(Finding(Severity.ERROR, tool_id, msg))
+        return None
+    return Factor(symbol, expand(complexity, namespaces), value.get("base"))

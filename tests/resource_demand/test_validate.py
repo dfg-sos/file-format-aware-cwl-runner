@@ -186,6 +186,43 @@ def test_requirements_win_over_hints(check):
     assert messages(found) == ["demands in both requirements and hints; the hints are ignored"]
 
 
+# ---- base of rd:Exponential
+
+
+def exponential(**fields) -> dict:
+    return {"n": {"complexity": "rd:Exponential", **fields}}
+
+
+@pytest.mark.parametrize("fields", [{"base": 4}, {"base": 1.5}, {"base": 10}, {}])
+def test_base_of_exponential(check, fields):
+    assert check(make_tool({"mask": raster(PIXELS)}, time=[exponential(**fields)])) == []
+
+
+@pytest.mark.parametrize("base", [1, 0.5, -2, "4", True])
+def test_base_must_be_a_number_greater_than_one(check, base):
+    tool = make_tool({"mask": raster(PIXELS)}, time=[exponential(base=base)])
+    assert any("must be a number greater than 1" in m for m in messages(check(tool), "error"))
+
+
+def test_base_only_with_exponential(check):
+    tool = make_tool({"mask": raster(PIXELS)}, time=[{"n": {"complexity": "rd:Quadratic", "base": 4}}])
+    assert messages(check(tool)) == ["base is only allowed with rd:Exponential, not with rd:Quadratic"]
+
+
+def test_factor_mapping_needs_a_complexity(check):
+    tool = make_tool({"mask": raster(PIXELS)}, time=[{"n": {"base": 4}}, term(factor("n"))])
+    assert messages(check(tool)) == [
+        "rd:timeDemand[0]: factor n must be a mapping {complexity, base}: needs a complexity"
+    ]
+
+
+def test_factor_mapping_unexpected_key(check):
+    tool = make_tool({"mask": raster(PIXELS)}, time=[exponential(base=4, offset=1), term(factor("n"))])
+    assert messages(check(tool)) == [
+        "rd:timeDemand[0]: factor n must be a mapping {complexity, base}: unexpected key 'offset'"
+    ]
+
+
 # ---- structure (before SHACL)
 
 
