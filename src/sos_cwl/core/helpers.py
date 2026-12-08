@@ -1,6 +1,6 @@
 """Helpers for reading CWL, for the extensions and the core: documents (loaded with cwltool outside a run, for
-design-time checks; their tools and prefixed names, also at run time) and values (the File objects of job orders and
-outputs, and where they are)."""
+design-time checks; their tools and prefixed names, also at run time) and values (their type, as before staging, the
+File objects of job orders and outputs, and where they are)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from cwl_utils.types import CWLOutputType
 from cwltool.context import LoadingContext
 from cwltool.load_tool import load_tool
 from cwltool.process import Process
@@ -58,6 +59,20 @@ def expand(value: Any, namespaces: Mapping[str, str]) -> Any:
 
 
 # ---- values
+type CWLPortType = CWLOutputType | None  # the value of an input (cwl_utils names it for outputs)
+
+
+def unstaged(value: CWLPortType) -> CWLPortType:
+    """The value as before staging: without the job's `path`/`dirname` of its Files and Directories (inside a
+    container, container paths), so they are known by their `location` only."""
+    if isinstance(value, list):
+        return [unstaged(v) for v in value]
+    if isinstance(value, dict):
+        staged = ("path", "dirname") if value.get("class") in ("File", "Directory") else ()
+        return {k: unstaged(v) for k, v in value.items() if k not in staged}
+    return value
+
+
 def iter_files(value: Any) -> Iterator[Mapping[str, Any]]:
     """Yield every File object in a port value (arrays and records walked recursively).
 
