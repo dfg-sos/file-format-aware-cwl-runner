@@ -21,7 +21,7 @@ src/sos_cwl/core/
   trace/memory.py  MemorySampler: the peak memory of the commands' process trees, from a process of its own
   trace/memory_wrapper.py  wraps each command to trace its memory: the kernel's peak of its largest process
   extension.py     the extension API: Extension, JobContext, Verdict, ...
-  helpers.py       reading CWL documents and values, for the extensions and the core
+  cwl_helpers.py   reading CWL documents and values, for the extensions and the core
 ```
 `cli/` uses `runtime.py`, which connects `hooks/` and `trace/`; those two know nothing of each other
 and work on the job's `JobContext` from `extension.py`. Per job there is one `JobContext`: the

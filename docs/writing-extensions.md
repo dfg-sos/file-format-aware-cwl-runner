@@ -38,5 +38,5 @@ The job hooks get `ctx`, one [`JobContext`](../src/sos_cwl/core/extension.py) pe
 It compares and hashes by identity, so an extension can key what it keeps of a job on it.
 
 Helpers for reading CWL documents and values (loading a document, its tools and `$namespaces`, the
-File objects of a value) are in [`sos_cwl.core.helpers`](../src/sos_cwl/core/helpers.py). How the hooks
+File objects of a value) are in [`sos_cwl.core.cwl_helpers`](../src/sos_cwl/core/cwl_helpers.py). How the hooks
 attach to cwltool: [core.md](core.md).

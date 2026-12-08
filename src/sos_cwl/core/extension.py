@@ -35,7 +35,7 @@ from enum import StrEnum
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from .helpers import default_resolve
+from .cwl_helpers import default_resolve
 
 if TYPE_CHECKING:
     from cwltool.command_line_tool import CommandLineTool

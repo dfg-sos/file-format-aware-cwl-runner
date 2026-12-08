@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from sos_cwl.core import helpers
+from sos_cwl.core import cwl_helpers
 from sos_cwl.core.extension import Finding
 from sos_cwl.extensions.resource_demand import Document, Vocabulary, validate
 from sos_cwl.extensions.resource_demand.vocabulary import BASE, RD_VERSION, rd_graph, release_url
@@ -35,9 +35,9 @@ STAND_IN_PROBE = EXAMPLES / "probes" / "byte-count.cwl"
 @pytest.fixture
 def stand_in_probes(monkeypatch):
     """The eo: default probes replaced by a stand-in that needs neither Docker nor the network."""
-    load = helpers.load
+    load = cwl_helpers.load
     stand_in = STAND_IN_PROBE.as_uri()
-    monkeypatch.setattr(helpers, "load", lambda iri: load(stand_in if str(iri).startswith(DEFAULT_PROBES) else iri))
+    monkeypatch.setattr(cwl_helpers, "load", lambda iri: load(stand_in if str(iri).startswith(DEFAULT_PROBES) else iri))
 
 
 NAMESPACES = {

@@ -22,8 +22,8 @@ from cwltool.factory import Callable as CwlCallable
 from cwltool.factory import Factory
 from cwltool.process import Process, shortname
 
-from sos_cwl.core import helpers
-from sos_cwl.core.helpers import CWLPortType
+from sos_cwl.core import cwl_helpers
+from sos_cwl.core.cwl_helpers import CWLPortType
 
 from .annotations import Port
 from .measures import Measure, Measurement, Number, as_number
@@ -45,7 +45,7 @@ class Probe:
     def load(cls, iri: str, value_type: str) -> Probe:
         """The probe for a value of the given type (`File`, `File[]`, ...); ProbeError names every broken rule."""
         try:
-            process = helpers.load(iri)
+            process = cwl_helpers.load(iri)
         except Exception as exc:  # cwltool raises several types for missing or invalid documents
             raise ProbeError(f"probe {shortname(iri)} cannot be loaded: {exc}") from exc
         tool = process.tool
@@ -88,7 +88,7 @@ class Prober:
         """The probe's value for an input value; None for null (an optional input without a value)."""
         if value is None:
             return Measurement(None)
-        unstaged = helpers.unstaged(value)  # the probe stages the files itself; the same file is the same value
+        unstaged = cwl_helpers.unstaged(value)  # the probe stages the files itself; the same file is the same value
         key = (probe_iri, json.dumps(unstaged, sort_keys=True, default=str))
         if key not in self._measurements:
             start = time.perf_counter()
