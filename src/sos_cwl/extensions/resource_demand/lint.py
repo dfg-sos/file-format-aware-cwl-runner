@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from cwltool.process import shortname
 from rdflib import Graph
 from schema_salad.exceptions import ValidationException
 
@@ -58,13 +59,15 @@ def lint_document(document: str, rd: str = RD_VERSION) -> LintResult:
 
 
 def describe(ann: ToolAnnotation, vocabulary: Vocabulary, base: Path) -> list[str]:
-    """`tool.cwl`, then one line per variable (`n = eo:PixelCount(mask)`) and per demand (`ram: O(n)`)."""
+    """`tool.cwl`, then one line per variable (`n = eo:PixelCount(mask)`, `m = rd:Max of eo:BandCount(masks)`) and
+    per demand (`ram: O(n)`)."""
     lines = [relative(ann.tool_id, base)]
     for var in ann.variables.values():
-        port = var.port.rsplit("#", 1)[-1]
+        port = shortname(var.port)
         measure_name = vocabulary.qname(var.measure)
         probe = f" via {relative(var.probe, base)}" if var.probe else ""
-        lines.append(f"  {var.symbol} = {measure_name}({port}){probe}")
+        aggregation = f"{vocabulary.qname(var.aggregation)} of " if var.aggregation else ""
+        lines.append(f"  {var.symbol} = {aggregation}{measure_name}({port}){probe}")
     for resource, terms in ann.demands.items():
         lines.append(f"  {resource + ':':6}{vocabulary.big_o(terms)}")
     if not ann.annotated:

@@ -17,6 +17,7 @@ from enum import StrEnum
 from typing import Any
 
 from cwl_utils.parser import load_document_by_uri
+from cwltool.process import shortname
 
 from sos_cwl.core.extension import Finding, LintResult, Severity
 
@@ -58,10 +59,6 @@ def short_id(uri: str) -> str:
     return uri.split("#", 1)[-1] if "#" in uri else uri
 
 
-def last_segment(uri: str) -> str:
-    return short_id(uri).rsplit("/", 1)[-1]
-
-
 def formats_of(port: Any) -> list[str]:
     return _as_list(getattr(port, "format", None))
 
@@ -94,17 +91,17 @@ def connections(wf: Any) -> Iterator[tuple[str, str, Any, str, Any]]:
     runs: dict[str, Any] = {}
     for step in wf.steps:
         run = runs[step.id] = load_document_by_uri(step.run) if isinstance(step.run, str) else step.run
-        outs_by_name = {last_segment(o.id): o for o in run.outputs}
+        outs_by_name = {shortname(o.id): o for o in run.outputs}
         for out in step.out:
             out_id = out if isinstance(out, str) else out.id
-            if (port := outs_by_name.get(last_segment(out_id))) is not None:
+            if (port := outs_by_name.get(shortname(out_id))) is not None:
                 sources[out_id] = port
 
     for step in wf.steps:
         run = runs[step.id]
-        sinks = {last_segment(i.id): i for i in run.inputs}
+        sinks = {shortname(i.id): i for i in run.inputs}
         for step_in in step.in_:
-            sink = sinks.get(last_segment(step_in.id))
+            sink = sinks.get(shortname(step_in.id))
             if sink is None or step_in.source is None or getattr(step_in, "valueFrom", None):
                 continue  # valueFrom: transformed by an expression, nothing static to compare
             for src in _as_list(step_in.source):
@@ -187,8 +184,8 @@ class Linter:
                 return Status.COMPATIBLE, ""
             results.append(r)
         if any(r.compatible is False for r in results):
-            return Status.INCOMPATIBLE, f"{last_segment(actual)} is not {last_segment(expected)} or a subclass of it"
+            return Status.INCOMPATIBLE, f"{shortname(actual)} is not {shortname(expected)} or a subclass of it"
         if results and all(r.unknown_formats for r in results):
-            unknown = dict.fromkeys(last_segment(f) for r in results for f in r.unknown_formats)
+            unknown = dict.fromkeys(shortname(f) for r in results for f in r.unknown_formats)
             return Status.UNKNOWN_FORMAT, f"not defined in {list(ontologies)}: {list(unknown)}"
         return Status.ERROR, next((r.message for r in results if not r.unknown_formats), "no ontology given")
