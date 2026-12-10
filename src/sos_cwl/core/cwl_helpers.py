@@ -1,6 +1,6 @@
 """Helpers for reading CWL, for the extensions and the core: documents (loaded with cwltool outside a run, for
-design-time checks; their tools and prefixed names, also at run time) and values (their type, as before staging, the
-File objects of job orders and outputs, and where they are)."""
+design-time checks; their tools and prefixed names, also at run time), types (as cwltool loads them) and values (their
+type, as before staging, the File objects of job orders and outputs, and where they are)."""
 
 from __future__ import annotations
 
@@ -56,6 +56,27 @@ def expand(value: Any, namespaces: Mapping[str, str]) -> Any:
         if prefix in namespaces:
             return namespaces[prefix] + rest
     return value
+
+
+# ---- types
+def type_kind(cwl_type: Any) -> tuple[str, str | None]:
+    """The kind of a type as cwltool loads it, and the item kind of an array: `File[]` is already
+    {type: array, items: File}, `File?` [null, File]; null is left out, several types are a `union`."""
+    if isinstance(cwl_type, str):
+        return cwl_type, None
+    if isinstance(cwl_type, list):
+        options = [t for t in cwl_type if t != "null"]
+        return type_kind(options[0]) if len(options) == 1 else ("union", None)
+    if isinstance(cwl_type, Mapping):
+        if cwl_type.get("type") == "array":
+            return "array", type_kind(cwl_type.get("items"))[0]
+        return str(cwl_type.get("type")), None
+    return "unknown", None
+
+
+def type_name(kind: str, items: str | None) -> str:
+    """The type as written in CWL: `File`, `File[]`, ..."""
+    return f"{items}[]" if kind == "array" else kind
 
 
 # ---- values
