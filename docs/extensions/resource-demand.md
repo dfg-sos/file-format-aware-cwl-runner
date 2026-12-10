@@ -99,6 +99,7 @@ uv run sos-cwl-runner --trace run.jsonl --resource-demand log tests/resource_dem
   command ran (also when it failed or was killed);
   `off` (the default) does not read the annotations. A job is never changed.
 - `--resource-demand-probes` also runs the [probes](#probes); without, derived and domain measures are `null`.
+- The `job` record has the [inputs](../trace.md#the-jobs-inputs) of every job, annotated or not.
 
 | `record` | Fields |
 |---|---|

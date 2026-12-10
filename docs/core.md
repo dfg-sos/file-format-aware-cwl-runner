@@ -18,6 +18,7 @@ src/sos_cwl/core/
   trace/writer.py  TraceWriter: appends the records
   trace/run.py     RunTrace: the `run` record
   trace/job.py     JobTrace: the `job` record and the job's logs
+  trace/inputs.py  what CWL knows about a job's inputs, for its `job` record
   trace/memory.py  MemorySampler: the peak memory of the commands' process trees, from a process of its own
   trace/memory_wrapper.py  wraps each command to trace its memory: the kernel's peak of its largest process
   extension.py     the extension API: Extension, JobContext, Verdict, ...
@@ -74,7 +75,7 @@ The records and the logs themselves: [trace.md](trace.md).
 - [`tests/core/test_runner.py`](../tests/core/test_runner.py): all hooks with a recording extension,
   failing before and after a job, cache hits, the trace.
 - [`tests/core/trace/`](../tests/core/trace/): the writer, the `run` record, the `job` record (exit
-  code, status, command time, peak memory, logs, also with `--parallel`), memory sampling.
+  code, status, command time, peak memory, logs, inputs, also with `--parallel`), memory sampling.
 - [`tests/core/test_layering.py`](../tests/core/test_layering.py): the core imports no extension, and
   no extension another.
 - [`tests/format_validation/test_runner.py`](../tests/format_validation/test_runner.py): host jobs

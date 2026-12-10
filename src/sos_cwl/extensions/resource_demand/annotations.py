@@ -27,7 +27,7 @@ from enum import StrEnum
 from typing import Any
 from urllib.parse import urljoin
 
-from sos_cwl.core.cwl_helpers import expand
+from sos_cwl.core.cwl_helpers import expand, type_kind, type_name
 from sos_cwl.core.extension import Finding, Severity
 
 from .vocabulary import RD
@@ -69,7 +69,7 @@ class Port:
     @classmethod
     def from_param(cls, param: Mapping[str, Any]) -> Port:
         """An input or output parameter of a loaded CWL document."""
-        kind, items = _kind(param.get("type"))
+        kind, items = type_kind(param.get("type"))
         fmt = param.get("format")
         formats = tuple(fmt) if isinstance(fmt, list) else (fmt,) if isinstance(fmt, str) else ()
         return cls(id=str(param["id"]), kind=kind, items=items, formats=formats)
@@ -77,7 +77,7 @@ class Port:
     @property
     def type(self) -> str:
         """The type as written in CWL: `File`, `File[]`, ..."""
-        return f"{self.items}[]" if self.kind == "array" else self.kind
+        return type_name(self.kind, self.items)
 
 
 @dataclass(frozen=True)
@@ -183,20 +183,6 @@ def _variables(
             fields["probe"] = urljoin(tool_id, fields["probe"])
         variables.append(Variable(port, symbol, measure, fields))
     return variables
-
-
-def _kind(cwl_type: Any) -> tuple[str, str | None]:
-    """Types as cwltool loads them: `File[]` is already {type: array, items: File}, `File?` [null, File]."""
-    if isinstance(cwl_type, str):
-        return cwl_type, None
-    if isinstance(cwl_type, list):
-        options = [t for t in cwl_type if t != "null"]
-        return _kind(options[0]) if len(options) == 1 else ("union", None)
-    if isinstance(cwl_type, Mapping):
-        if cwl_type.get("type") == "array":
-            return "array", _kind(cwl_type.get("items"))[0]
-        return str(cwl_type.get("type")), None
-    return "unknown", None
 
 
 def _demands(

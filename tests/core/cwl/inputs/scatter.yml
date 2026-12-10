@@ -1,0 +1,3 @@
+files:
+  - {class: File, path: a.txt}
+  - {class: File, path: b.txt}
