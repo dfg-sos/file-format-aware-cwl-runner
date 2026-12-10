@@ -1,0 +1,12 @@
+raster: {class: File, path: a.txt, format: "https://dfg-sos.github.io/ontologies/eo-formats#GeoTIFF"}
+tiles:
+  - {class: File, path: a.txt}
+  - {class: File, path: b.txt}
+depth: 3
+ratio: 0.5
+name: north
+mode: exact
+verbose: true
+bands: [1, 2, 3]
+folder: {class: Directory, path: dir}
+options: {level: 2}

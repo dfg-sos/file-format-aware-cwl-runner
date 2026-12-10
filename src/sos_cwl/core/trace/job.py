@@ -1,7 +1,7 @@
 """With --trace, one cwltool job: its `job` record and logs. `JobTrace.attach` replaces methods of cwltool's job
 object (no fork of cwltool, see docs/core.md) and sets the streams its tool does not declare:
 
-    run              the whole job: the `job` record
+    run              the whole job: the `job` record, with the job's inputs (inputs.py)
     _execute         its monitor_function gets the command's process: exit code, command time, peak memory
                      (`CommandMeasurement`, the memory from the run's `MemorySampler`); replaces cwltool's memory
                      monitor where it samples, and there puts the sampler's `command_prefix` in front of the command
@@ -25,6 +25,7 @@ from cwltool.context import RuntimeContext
 from cwltool.docker import DockerCommandLineJob
 
 from ..extension import CommandMeasurement, JobContext
+from .inputs import job_inputs
 from .memory import MemorySampler
 from .writer import duration_ms, now_ns
 
@@ -78,11 +79,18 @@ class JobTrace:
 
     # ---- the wrappers of cwltool's methods
     def _run(self, run: Callable[..., None], *args: Any, **kwargs: Any) -> None:
+        inputs = job_inputs(self.ctx)  # before staging
         with self.ctx.timed("job") as record:
             try:
                 run(*args, **kwargs)
             finally:
-                record.update(asdict(self.measured), status=self.status, stdout=self.stdout_log, stderr=self.stderr_log)
+                record.update(
+                    asdict(self.measured),
+                    status=self.status,
+                    stdout=self.stdout_log,
+                    stderr=self.stderr_log,
+                    inputs=inputs,
+                )
 
     def _execute(self, execute: Callable[..., None], runtime: Any, env: Any, context: Any, monitor: Any = None) -> None:
         """`runtime` is what cwltool puts in front of the command (the container's command line, if any)."""
