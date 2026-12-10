@@ -15,6 +15,7 @@ The core's modules: [core.md](core.md#modules).
 ## Tests
 ```sh
 uv run pytest                    # all unit tests (format service mocked; integration tests deselected)
+uv run pytest -n auto            # the same, in parallel (as CI)
 uv run pytest tests/core         # the core alone, without any extension
 ```
 The integration tests run against a File Format Service with the test mappings:

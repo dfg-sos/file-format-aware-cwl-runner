@@ -26,6 +26,7 @@ resource-demand = "sos_cwl.extensions.resource_demand:ResourceDemandExtension"
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "pytest-xdist>=3",
     "respx>=0.21",
     "ruff>=0.14",
     # data generator (tests/format_validation/fixtures/make_data.py); fiona has no Python 3.14 wheels yet

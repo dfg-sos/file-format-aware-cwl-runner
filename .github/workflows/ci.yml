@@ -34,4 +34,4 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       # integration tests (a running SOS File Format Service) are deselected in pyproject.toml
-      - run: uv run pytest
+      - run: uv run pytest -n auto
