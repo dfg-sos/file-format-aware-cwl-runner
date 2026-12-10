@@ -39,6 +39,8 @@ inputs:
 - `rd:Exponential` grows as 2^x; a factor gives another base as a mapping:
   `{d: {complexity: rd:Exponential, base: 4}}` is 4^d (a quadtree of depth d,
   [example](../../tests/resource_demand/cwl/tiles.cwl)). The base is part of the class, not a coefficient.
+- `rd:Polynomial` grows as x^k for the factor's `exponent` (k ≥ 0): `{n: {complexity: rd:Polynomial,
+  exponent: 1.5}}` is n^1.5, between the named classes.
 - On a `File[]` input, `rd:FileSize` and domain measures are taken from each File and combined by the
   variable's `aggregation`, else the measure's `rd:defaultAggregation`: `{symbol: l, measure: eo:FeatureCount,
   aggregation: rd:Max}` is the largest file's feature count ([example](../../tests/resource_demand/cwl/count-features.cwl)).
@@ -49,7 +51,7 @@ inputs:
 | Vocabulary terms | |
 |---|---|
 | Resources | `rd:ramDemand` (MiB, as `ramMin`), `rd:timeDemand` (seconds, wall clock) |
-| Complexity classes | `rd:Constant`, `Logarithmic`, `Linear`, `Linearithmic`, `Quadratic`, `Cubic`, `Exponential` (`rd:base`, default 2) |
+| Complexity classes | `rd:Constant`, `Logarithmic`, `Linear`, `Linearithmic`, `Quadratic`, `Cubic`, `Polynomial` (`rd:exponent`), `Exponential` (`rd:base`, default 2) |
 | Direct measures | `rd:Value` (numbers), `rd:ArrayLength` (arrays), `rd:FileSize` (File, File[]) |
 | Domain measures | `rd:Measure` subclasses from `$schemas`, e.g. `eo:PixelCount`, `eo:FeatureCount`; `rd:appliesToFormat` names their formats, `rd:defaultProbe` their probe |
 | Derived measures | `rd:DerivedMeasure` + `probe: probes/x.cwl`, see [Probes](#probes) |
@@ -70,22 +72,24 @@ uv run sos-cwl-lint --extension resource-demand tests/resource_demand/cwl/zonal-
     ram:  O(n + v)
     time: O(b · n + v)
 ```
-The vocabularies: `rd:` is a release, `--resource-demand-vocabulary VERSION` (default `1.5.0`),
+The vocabularies: `rd:` is a release, `--resource-demand-vocabulary VERSION` (default `1.7.0`),
 downloaded once into `~/.cache/sos-cwl/` (or `$SOS_CWL_CACHE`), or the URL or path of an unreleased
-file; domain vocabularies are the document's `$schemas`. The SHACL shapes
-([`shapes.ttl`](../../src/sos_cwl/extensions/resource_demand/shapes.ttl)) check that
+file; domain vocabularies are the document's `$schemas`. The SHACL shapes are released with `rd:`
+([`resource-demand-shapes.ttl`](https://dfg-sos.github.io/ontologies/releases/resource-demand/1.7.0/resource-demand-shapes.ttl);
+next to an unreleased file). They check that
 - a `symbol` is a name and a `measure` a `rd:Measure` subclass that fits its input: its type
   (`Value` on numbers, ...) and, with `rd:appliesToFormat`, its declared format;
 - `DerivedMeasure` has a `probe` and no other measure has one;
 - every factor names a declared variable and a complexity class; unused variables are warnings;
-- a `base` is a number greater than 1, and only next to `rd:Exponential`;
+- a `base` is a number greater than 1, and only next to `rd:Exponential`; an `exponent` a number of at
+  least 0, needed by `rd:Polynomial` and only there;
 - an `aggregation` is a `rd:Aggregation` on a `File[]` input, not for a measure of the whole array;
   a measure without `rd:defaultAggregation` (`eo:BandCount`) needs one there;
-- a variable has no unexpected keys (a misspelled `meassure`).
+- a variable or factor has no unexpected keys (a misspelled `meassure`).
 
 Probes are checked against their [contract](#probes) by loading them. Malformed annotations
 (no `symbol`, a symbol twice, a demand that is not a list of mappings, a factor mapping without
-`complexity` or with another key than `complexity` and `base`) are reported before SHACL.
+`complexity`) are reported before SHACL: the run time reads the annotation without the shapes.
 
 ## Run time: `demand` records
 ```sh
@@ -98,7 +102,7 @@ uv run sos-cwl-runner --trace run.jsonl --resource-demand log tests/resource_dem
 
 | `record` | Fields |
 |---|---|
-| `demand` | step, job, tool, source (`hints`/`requirements`), variables (`{symbol: {port, measure, value}}`, aggregated ones also `aggregation`, probed ones `probe_ms` and `error`), demands (`{ram\|time: [[{variable, complexity}, ...], ...]}`, a factor with `base` only where the annotation gives one), measured (`{exit_code, command_ms, peak_memory_bytes}`, as in the `job` record) |
+| `demand` | step, job, tool, source (`hints`/`requirements`), variables (`{symbol: {port, measure, value}}`, aggregated ones also `aggregation`, probed ones `probe_ms` and `error`), demands (`{ram\|time: [[{variable, complexity}, ...], ...]}`, a factor with `base` or `exponent` only where the annotation gives one), measured (`{exit_code, command_ms, peak_memory_bytes}`, as in the `job` record) |
 
 Each is one sample for fitting the coefficients: the variables, measured before the job, and the measured time
 (`command_ms`) and RAM (`peak_memory_bytes`). Killed commands are samples too. Their `exit_code` is the raw code
