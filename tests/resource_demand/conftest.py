@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from urllib.parse import urljoin
 
 import pytest
 from rdflib import Graph
@@ -13,23 +14,24 @@ from rdflib import Graph
 from sos_cwl.core.cache import location
 from sos_cwl.core.extension import Finding
 from sos_cwl.extensions.resource_demand import Document, Vocabulary, validate
-from sos_cwl.extensions.resource_demand.vocabulary import RD, RD_VERSION, rd_graph, release_url
+from sos_cwl.extensions.resource_demand.vocabulary import RD, RD_VERSION, SHAPES, release_url
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = Path(__file__).resolve().parent / "cwl"
 VOCABULARIES = Path(__file__).resolve().parent / "vocabularies"
 EO_FORMATS = VOCABULARIES / "eo-formats.owl"  # eo-formats 1.4.0, the domain vocabulary of the examples
-RD_OWL = VOCABULARIES / f"resource-demand-{RD_VERSION}.owl"  # the rd release the extension loads by default
+RD_OWL = VOCABULARIES / "resource-demand" / RD_VERSION / "resource-demand.owl"  # the release loaded by default
+RD_SHAPES = RD_OWL.with_name(SHAPES)
 
 DEFAULT_PROBES = "https://dfg-sos.github.io/parametric-dependency-probes/"  # the eo: measures' rd:defaultProbe
 STAND_IN_PROBE = EXAMPLES / "probes" / "byte-count.cwl"  # needs neither Docker nor the network
 
 # A temporary cache, so the tests need no network and never write into the repository. It holds the rd release
-# and, in place of the eo: default probes, the stand-in.
+# with its shapes and, in place of the eo: default probes, the stand-in.
 _cache = Path(tempfile.mkdtemp(prefix="sos-cwl-cache-"))
 atexit.register(shutil.rmtree, _cache, ignore_errors=True)
 os.environ["SOS_CWL_CACHE"] = str(_cache)
-_seeds = {release_url(RD_VERSION): RD_OWL}
+_seeds = {release_url(RD_VERSION): RD_OWL, urljoin(release_url(RD_VERSION), SHAPES): RD_SHAPES}
 _seeds |= {str(probe): STAND_IN_PROBE for probe in Graph().parse(EO_FORMATS).objects(None, RD.defaultProbe)}
 for url, file in _seeds.items():
     location(url).parent.mkdir(parents=True, exist_ok=True)
@@ -45,7 +47,7 @@ NAMESPACES = {
 @pytest.fixture(scope="session")
 def vocabulary() -> Vocabulary:
     """rd alone: enough for Big O."""
-    return Vocabulary(rd_graph())
+    return Vocabulary.load()
 
 
 def make_tool(inputs: dict, ram: list | None = None, time: list | None = None, section: str = "hints", **extra) -> dict:

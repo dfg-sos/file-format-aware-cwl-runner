@@ -14,7 +14,7 @@ from sos_cwl.core.extension import Finding, LintResult, Severity
 
 from .annotations import ToolAnnotation
 from .validate import validate
-from .vocabulary import RD_VERSION, Vocabulary, VocabularyError, rd_graph
+from .vocabulary import RD_VERSION, Vocabulary, VocabularyError
 
 
 @dataclass
@@ -36,7 +36,7 @@ class Document:
         )
 
     def vocabulary(self, rd: str = RD_VERSION) -> Vocabulary:
-        return Vocabulary(rd_graph(rd), self.schemas, self.namespaces)
+        return Vocabulary.load(rd, self.schemas, self.namespaces)
 
 
 def lint_document(document: str, rd: str = RD_VERSION) -> LintResult:
@@ -52,9 +52,10 @@ def lint_document(document: str, rd: str = RD_VERSION) -> LintResult:
     except VocabularyError as exc:
         return LintResult(findings=[Finding(Severity.ERROR, document, str(exc))])
     base = Path.cwd()
+    findings = validate(doc.annotations, vocabulary)
     return LintResult(
         lines=[line for ann in doc.annotations for line in describe(ann, vocabulary, base)],
-        findings=[replace(f, location=relative(f.location, base)) for f in validate(doc.annotations, vocabulary)],
+        findings=[replace(f, location=relative(f.location, base)) for f in findings],
     )
 
 

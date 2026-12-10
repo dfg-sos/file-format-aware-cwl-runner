@@ -11,17 +11,18 @@ Annotation (see the resource-demand vocabulary):
       ResourceRequirement:
         rd:ramDemand:  [{n: rd:Linear}]         # a sum of terms, each {symbol: complexity class, ...}
         rd:timeDemand: [{n: rd:Linearithmic}]  # whose entries are multiplied
-        # a factor of rd:Exponential may give its base: [{d: {complexity: rd:Exponential, base: 4}}] is 4^d
+        # a factor may give the parameter of its class: {d: {complexity: rd:Exponential, base: 4}} is 4^d,
+        # {n: {complexity: rd:Polynomial, exponent: 1.5}} is n^1.5
 
-Extraction only reads the structure; whether the values are allowed is checked by the SHACL
-shapes (`shapes.ttl`). Values are kept as found, with namespace prefixes expanded, so invalid
+Extraction only reads the structure the run time needs; whether the keys and values are allowed is checked by
+the SHACL shapes released with the vocabulary. Values are kept as found, with namespace prefixes expanded, so invalid
 values still reach validation and are reported there.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 from urllib.parse import urljoin
@@ -33,7 +34,6 @@ from .vocabulary import RD
 
 COMPLEXITY_VARIABLES = str(RD.complexityVariables)
 RESOURCE_REQUIREMENT = "ResourceRequirement"
-FACTOR_KEYS = ("complexity", "base")  # keys of a factor written as a mapping
 
 
 class Resource(StrEnum):
@@ -103,11 +103,21 @@ class Variable:
 class Factor:
     variable: str  # symbol of a complexity variable (declared? checked by the SHACL shapes)
     complexity: str  # IRI of a rd:ComplexityClass subclass (checked by the SHACL shapes)
-    base: Any = None  # rd:base of rd:Exponential as written (checked by the SHACL shapes); None: 2
+    fields: Mapping[str, Any] = field(default_factory=dict)  # the other keys as written: base, exponent (+ anything)
+
+    @property
+    def base(self) -> Any:
+        """rd:base of rd:Exponential; None: 2."""
+        return self.fields.get("base")
+
+    @property
+    def exponent(self) -> Any:
+        """rd:exponent of rd:Polynomial."""
+        return self.fields.get("exponent")
 
     def as_record(self) -> dict[str, Any]:
-        """The factor in a `demand` record: `base` only when it was given."""
-        return {key: value for key, value in asdict(self).items() if value is not None}
+        """The factor in a `demand` record, with the keys given (`base`, `exponent`)."""
+        return {"variable": self.variable, "complexity": self.complexity, **self.fields}
 
 
 Term = tuple[Factor, ...]  # multiplied; no factors: a constant
@@ -231,14 +241,12 @@ def _terms(raw: Any, where: str, tool_id: str, namespaces: Mapping[str, str], fi
 def _factor(
     symbol: str, value: str | Mapping, where: str, tool_id: str, namespaces: Mapping[str, str], findings: list[Finding]
 ) -> Factor | None:
-    """`rd:Linear`, or `{complexity: rd:Exponential, base: 4}`; None (reported) if the mapping is malformed."""
+    """`rd:Linear`, or `{complexity: rd:Exponential, base: 4}`; None (reported) without a complexity."""
     if isinstance(value, str):
         return Factor(symbol, expand(value, namespaces))
-    complexity = value.get("complexity")
-    problems = [] if isinstance(complexity, str) else ["needs a complexity"]
-    problems += [f"unexpected key {key!r}" for key in value if key not in FACTOR_KEYS]
-    if problems:
-        msg = f"{where}: factor {symbol} must be a mapping {{complexity, base}}: " + "; ".join(problems)
-        findings.append(Finding(Severity.ERROR, tool_id, msg))
+    fields = {key: expand(v, namespaces) for key, v in value.items()}
+    complexity = fields.pop("complexity", None)
+    if not isinstance(complexity, str):
+        findings.append(Finding(Severity.ERROR, tool_id, f"{where}: factor {symbol} needs a complexity"))
         return None
-    return Factor(symbol, expand(complexity, namespaces), value.get("base"))
+    return Factor(symbol, complexity, fields)

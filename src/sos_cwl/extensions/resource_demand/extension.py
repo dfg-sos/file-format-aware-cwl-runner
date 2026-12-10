@@ -1,7 +1,7 @@
 """Resource demand: parametric dependency annotations at design time and at run time.
 
 Design time (`sos-cwl-lint`): read the annotations of every CommandLineTool, validate them with
-the SHACL shapes (`shapes.ttl`) against the SOS vocabularies, and show each demand in Big O notation.
+the SHACL shapes released with the rd vocabulary, and show each demand in Big O notation.
 
 Run time (`--resource-demand log`, needs `--trace`): for every job of an annotated tool, measure the complexity
 variables that can be measured from the job's inputs before it runs (on an array of Files, per File and aggregated;
@@ -143,9 +143,10 @@ class ResourceDemandExtension(Extension):
             "--resource-demand-vocabulary",
             metavar="VERSION|URL",
             default=RD_VERSION,
-            help=f"Release of the resource demand vocabulary (default %(default)s, from {release_url('VERSION')}, "
-            "downloaded once and cached), or the URL or path of an unreleased one. Domain vocabularies (formats, "
-            "measures such as eo:PixelCount) come from the document's $schemas.",
+            help=f"Release of the resource demand vocabulary and its shapes (default %(default)s, from "
+            f"{release_url('VERSION')}, downloaded once and cached), or the URL or path of an unreleased one, with "
+            "its shapes next to it. Domain vocabularies (formats, measures such as eo:PixelCount) come from the "
+            "document's $schemas.",
         )
 
     def lint(self, document: str, args: argparse.Namespace) -> LintResult:

@@ -1,0 +1,330 @@
+@base <https://dfg-sos.github.io/ontologies/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix rd: <https://dfg-sos.github.io/ontologies/resource-demand#> .
+@prefix cwl: <https://w3id.org/cwl/cwl#> .
+@prefix rdsh: <https://dfg-sos.github.io/ontologies/resource-demand-shapes#> .
+
+# The data graph is the RDF form of the annotated tools, merged with the resource-demand vocabulary of
+# the same version and the document's domain vocabularies ($schemas), which provide the class
+# hierarchy (rdfs:subClassOf) and the annotations (rd:appliesToFormat, rd:defaultAggregation) the
+# constraints look up. Merge them into the data graph: a SHACL processor may copy only some axioms
+# from a separate ontology graph. The SPARQL constraints need a processor with SHACL-SPARQL.
+
+<resource-demand-shapes> a owl:Ontology ;
+    owl:versionInfo "1.7.0" ;
+    owl:versionIRI <https://dfg-sos.github.io/ontologies/releases/resource-demand/1.7.0/resource-demand-shapes.ttl> ;
+    dcterms:title "SOS resource demand shapes" ;
+    dcterms:description """SHACL shapes for the resource-demand annotations of a CWL CommandLineTool (rd:complexityVariables, rd:ramDemand, rd:timeDemand): the rules for their use, released together with the resource-demand vocabulary of the same version. They validate this RDF form of a tool, with one node per tool, input, complexity variable, demand term and factor:
+<tool> a cwl:CommandLineTool ; cwl:inputs <input> ; cwl:requirements or cwl:hints <requirement> .
+<input> cwl:type "File" ; cwl:items "File" ; cwl:format eo:GeoTIFF ; rd:complexityVariables <variable> .
+<variable> rd:symbol "n" ; rd:measure eo:PixelCount ; rd:aggregation rd:Max ; rd:probe <probe.cwl> .
+<requirement> a cwl:ResourceRequirement ; rd:ramDemand <term> ; rd:timeDemand <term> .
+<term> rd:factors <factor> .
+<factor> rd:variable "n" ; rd:complexity rd:Exponential ; rd:base 4 .
+cwl:type is the type of the input as a string: File, Directory, int, long, float, double, string, boolean, enum or record, array with cwl:items the type of the items, or union for a union of several types; null is left out, so File? is File. cwl:format is the IRI of each format, or a string for an expression. Every key of a complexity variable becomes the rd: property of that name, every key of a factor too, and a factor written as a class (n: rd:Linear) has only rd:variable and rd:complexity; unexpected keys are then reported. A term {} has no factors. Prefixed names are expanded to IRIs, and a probe path is resolved against the document.""" ;
+    dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
+    rdfs:seeAlso <resource-demand> ;
+    sh:declare
+        [ sh:prefix "rd" ; sh:namespace "https://dfg-sos.github.io/ontologies/resource-demand#"^^xsd:anyURI ] ,
+        [ sh:prefix "cwl" ; sh:namespace "https://w3id.org/cwl/cwl#"^^xsd:anyURI ] ,
+        [ sh:prefix "rdfs" ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] .
+
+# --- Complexity variables ---
+
+rdsh:VariableShape a sh:NodeShape ;
+    rdfs:label "complexity variable" ;
+    rdfs:comment "An item of rd:complexityVariables: its keys, its measure, and whether the measure can be taken from the input." ;
+    sh:targetObjectsOf rd:complexityVariables ;
+    sh:closed true ;
+    sh:ignoredProperties ( rdf:type ) ;
+    sh:property [
+        sh:path rd:symbol ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[A-Za-z_][A-Za-z0-9_]*$" ;
+        sh:message "a complexity variable needs one symbol, a name matching [A-Za-z_][A-Za-z0-9_]*" ;
+    ] , [
+        sh:path rd:measure ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "a complexity variable needs one measure, the IRI of a rd:Measure, e.g. rd:FileSize" ;
+    ] , [
+        sh:path rd:probe ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "probe must be one path or IRI of a CWL tool" ;
+    ] , [
+        sh:path rd:aggregation ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "aggregation must be one IRI of a rd:Aggregation, e.g. rd:Max" ;
+    ] ;
+    sh:sparql [
+        sh:message "symbol {?value} is declared more than once in this tool" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                ?tool cwl:inputs/rd:complexityVariables $this .
+                $this rd:symbol ?value .
+                ?tool cwl:inputs/rd:complexityVariables ?other .
+                ?other rd:symbol ?value .
+                FILTER ($this != ?other)
+            }""" ;
+    ] , [
+        sh:message "measure {?value} is not a rd:Measure (e.g. rd:Value, rd:ArrayLength, rd:FileSize, or a measure of a vocabulary in $schemas)" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:measure ?value .
+                FILTER (isIRI(?value))
+                FILTER NOT EXISTS { ?value rdfs:subClassOf+ rd:Measure }
+            }""" ;
+    ] , [
+        sh:message "derived measure {?value} needs a probe: the CWL tool that computes it" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:measure ?value .
+                ?value rdfs:subClassOf* rd:DerivedMeasure .
+                FILTER NOT EXISTS { $this rd:probe ?probe }
+            }""" ;
+    ] , [
+        sh:message "a probe is only allowed for a rd:DerivedMeasure, not for {?value}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:measure ?value ; rd:probe ?probe .
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:DerivedMeasure }
+            }""" ;
+    ] , [
+        sh:message "aggregation {?value} is not a rd:Aggregation, e.g. rd:Sum or rd:Max" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:aggregation ?value .
+                FILTER (isIRI(?value))
+                FILTER NOT EXISTS { ?value a rd:Aggregation }
+            }""" ;
+    ] , [
+        sh:message "aggregation is only allowed on an input that is an array of Files (File[])" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this WHERE {
+                ?input rd:complexityVariables $this .
+                $this rd:aggregation ?aggregation .
+                FILTER NOT EXISTS { ?input cwl:type "array" ; cwl:items "File" }
+            }""" ;
+    ] , [
+        sh:message "measure {?value} is not taken per File: no aggregation" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:aggregation ?aggregation ; rd:measure ?value .
+                { ?value rdfs:subClassOf* rd:Value }
+                UNION { ?value rdfs:subClassOf* rd:ArrayLength }
+                UNION { ?value rdfs:subClassOf* rd:DerivedMeasure }
+            }""" ;
+    ] , [
+        sh:message "measure {?value} has no default aggregation: on an array of Files, state one, e.g. aggregation: rd:Max" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                ?input rd:complexityVariables $this ; cwl:type "array" ; cwl:items "File" .
+                $this rd:measure ?value .
+                ?value rdfs:subClassOf+ rd:Measure .
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:Value }
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:ArrayLength }
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:DerivedMeasure }
+                FILTER NOT EXISTS { ?value rd:defaultAggregation ?default }
+                FILTER NOT EXISTS { $this rd:aggregation ?aggregation }
+            }""" ;
+    ] , [
+        sh:message "measure {?value} needs a numeric input (int, long, float, double), not {?type}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value ?type WHERE {
+                ?input rd:complexityVariables $this ; cwl:type ?type .
+                $this rd:measure ?value .
+                ?value rdfs:subClassOf* rd:Value .
+                FILTER (?type NOT IN ("int", "long", "float", "double"))
+            }""" ;
+    ] , [
+        sh:message "measure {?value} needs an array input, not {?type}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value ?type WHERE {
+                ?input rd:complexityVariables $this ; cwl:type ?type .
+                $this rd:measure ?value .
+                ?value rdfs:subClassOf* rd:ArrayLength .
+                FILTER (?type != "array")
+            }""" ;
+    ] , [
+        sh:message "measure {?value} needs a File input or an array of Files, not {?type}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value ?type WHERE {
+                ?input rd:complexityVariables $this ; cwl:type ?type .
+                $this rd:measure ?value .
+                { ?value rdfs:subClassOf* rd:FileSize } UNION { ?value rd:appliesToFormat ?any }
+                FILTER (?type != "File")
+                FILTER NOT EXISTS { ?input cwl:type "array" ; cwl:items "File" }
+            }""" ;
+    ] , [
+        sh:message "measure {?value} depends on the file format: declare a format on the input" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                ?input rd:complexityVariables $this .
+                $this rd:measure ?value .
+                ?value rd:appliesToFormat ?required .
+                FILTER NOT EXISTS { ?input cwl:format ?format }
+            }""" ;
+    ] , [
+        sh:message "measure {?value} cannot be taken from format {?format}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT DISTINCT $this ?value ?format WHERE {
+                ?input rd:complexityVariables $this ; cwl:format ?format .
+                $this rd:measure ?value .
+                ?value rd:appliesToFormat ?required .
+                FILTER (isIRI(?format))
+                FILTER NOT EXISTS { ?value rd:appliesToFormat ?ok . ?format rdfs:subClassOf* ?ok }
+            }""" ;
+    ] .
+
+rdsh:FormatExpressionShape a sh:NodeShape ;
+    rdfs:label "format expression" ;
+    rdfs:comment "A format given as an expression cannot be checked before the tool runs." ;
+    sh:targetObjectsOf rd:complexityVariables ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "the format of the input is an expression; cannot check that measure {?value} applies to it" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                ?input rd:complexityVariables $this ; cwl:format ?format .
+                $this rd:measure ?value .
+                ?value rd:appliesToFormat ?required .
+                FILTER (isLiteral(?format))
+            }""" ;
+    ] .
+
+# --- Demands ---
+
+rdsh:FactorShape a sh:NodeShape ;
+    rdfs:label "factor" ;
+    rdfs:comment "A factor of a term of rd:ramDemand or rd:timeDemand: its keys, its complexity class and the parameter of the class (rd:base, rd:exponent)." ;
+    sh:targetObjectsOf rd:factors ;
+    sh:closed true ;
+    sh:ignoredProperties ( rdf:type ) ;
+    sh:property [
+        sh:path rd:variable ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "a factor needs one variable, the symbol of a complexity variable" ;
+    ] , [
+        sh:path rd:complexity ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "a factor needs one complexity, the IRI of a rd:ComplexityClass, e.g. rd:Linear" ;
+    ] , [
+        sh:path rd:base ;
+        sh:maxCount 1 ;
+        sh:message "a factor has at most one base" ;
+    ] , [
+        sh:path rd:exponent ;
+        sh:maxCount 1 ;
+        sh:message "a factor has at most one exponent" ;
+    ] ;
+    sh:sparql [
+        sh:message "complexity {?value} is not a rd:ComplexityClass, e.g. rd:Linear" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:complexity ?value .
+                FILTER (isIRI(?value))
+                FILTER NOT EXISTS { ?value rdfs:subClassOf+ rd:ComplexityClass }
+            }""" ;
+    ] , [
+        sh:message "base {?value} must be a number greater than 1, e.g. {d: {complexity: rd:Exponential, base: 4}}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:base ?value .
+                FILTER (!isNumeric(?value) || ?value <= 1)
+            }""" ;
+    ] , [
+        sh:message "base is only allowed with rd:Exponential, not with {?value}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:base ?base ; rd:complexity ?value .
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:Exponential }
+            }""" ;
+    ] , [
+        sh:message "exponent {?value} must be a number of at least 0, e.g. {n: {complexity: rd:Polynomial, exponent: 1.5}}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:exponent ?value .
+                FILTER (!isNumeric(?value) || ?value < 0)
+            }""" ;
+    ] , [
+        sh:message "exponent is only allowed with rd:Polynomial, not with {?value}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:exponent ?exponent ; rd:complexity ?value .
+                FILTER NOT EXISTS { ?value rdfs:subClassOf* rd:Polynomial }
+            }""" ;
+    ] , [
+        sh:message "{?value} needs an exponent, e.g. {n: {complexity: rd:Polynomial, exponent: 1.5}}" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:complexity ?value .
+                ?value rdfs:subClassOf* rd:Polynomial .
+                FILTER NOT EXISTS { $this rd:exponent ?exponent }
+            }""" ;
+    ] , [
+        sh:message "variable {?value} is not declared: add it to rd:complexityVariables of an input of this tool" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this rd:variable ?value .
+                ?term rd:factors $this .
+                ?requirement ?demand ?term .
+                ?tool cwl:requirements|cwl:hints ?requirement .
+                FILTER NOT EXISTS { ?tool cwl:inputs/rd:complexityVariables/rd:symbol ?value }
+            }""" ;
+    ] .
+
+# --- Per tool ---
+
+rdsh:UnusedVariableShape a sh:NodeShape ;
+    rdfs:label "unused variable" ;
+    rdfs:comment "A complexity variable that no demand of the tool uses." ;
+    sh:targetClass cwl:CommandLineTool ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:message "variable {?value} is declared but not used by any demand" ;
+        sh:prefixes <resource-demand-shapes> ;
+        sh:select """
+            SELECT $this ?value WHERE {
+                $this cwl:inputs/rd:complexityVariables/rd:symbol ?value .
+                FILTER NOT EXISTS {
+                    $this cwl:requirements|cwl:hints ?requirement .
+                    ?requirement ?demand ?term .
+                    ?term rd:factors/rd:variable ?value .
+                }
+            }""" ;
+    ] .

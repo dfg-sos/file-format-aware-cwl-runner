@@ -1,18 +1,19 @@
-"""Validate annotations with the SHACL shapes (`shapes.ttl`) against the vocabularies, and their probes.
+"""Validate annotations with the SHACL shapes released with the rd vocabulary, and their probes.
 
-The shapes check the annotation as RDF. Only what they need is mapped, not the whole CWL document:
+The shapes check the annotation in the RDF form their description defines. Only that is mapped, not the whole
+CWL document:
 
     <tool>  a cwl:CommandLineTool ; cwl:inputs <port> ; cwl:requirements|cwl:hints <tool#ResourceRequirement> .
-    <port>  cwl:type "File" ; cwl:items "File" ; cwl:format eo:GeoTIFF ;
+    <port>  cwl:type "array" ; cwl:items "File" ; cwl:format eo:GeoTIFF ;
             rd:complexityVariables <port/complexityVariables/n> .
-    <port/complexityVariables/n>  rd:symbol "n" ; rd:measure eo:PixelCount ; rd:probe <probe.cwl> .
+    <port/complexityVariables/n>  rd:symbol "n" ; rd:measure eo:PixelCount ; rd:aggregation rd:Max .
     <tool#ResourceRequirement>  a cwl:ResourceRequirement ; rd:ramDemand <…/ramDemand/0> .
     <…/ramDemand/0>  rd:factors <…/ramDemand/0/n> .
-    <…/ramDemand/0/n>  rd:variable "n" ; rd:complexity rd:Linear .
+    <…/ramDemand/0/n>  rd:variable "n" ; rd:complexity rd:Polynomial ; rd:exponent 1.5 .
 
-Keys of a variable become rd: properties (`probe` -> rd:probe); unexpected keys too, so closed
-shapes report them. A demand term `{n: rd:Linear}` becomes one factor node per entry. Nodes get IRIs
-derived from the tool id, so a validation result points at the exact place in the document.
+Keys of a variable or a factor become rd: properties (`exponent` -> rd:exponent); unexpected keys too, so the
+closed shapes report them. Nodes get IRIs derived from the tool id, so a validation result points at the exact
+place in the document.
 
 Probes are checked by loading them (`Probe.load`), not by the shapes.
 """
@@ -20,8 +21,6 @@ Probes are checked by loading them (`Probe.load`), not by the shapes.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from functools import cache
-from importlib.resources import files
 from typing import Any
 from urllib.parse import quote
 
@@ -39,13 +38,6 @@ SH = Namespace("http://www.w3.org/ns/shacl#")
 SEVERITY = {SH.Violation: Severity.ERROR, SH.Warning: Severity.WARNING, SH.Info: Severity.INFO}
 
 
-@cache
-def shapes() -> Graph:
-    graph = Graph()
-    graph.parse(data=files(__package__).joinpath("shapes.ttl").read_text(), format="turtle")
-    return graph
-
-
 def validate(annotations: Iterable[ToolAnnotation], vocabulary: Vocabulary) -> list[Finding]:
     """Structural findings found while reading, the SHACL results, then probes that cannot be loaded or break the
     contract. Unannotated tools are skipped."""
@@ -61,7 +53,7 @@ def validate(annotations: Iterable[ToolAnnotation], vocabulary: Vocabulary) -> l
     data += vocabulary.graph
     _conforms, results, _text = shacl_validate(
         data,
-        shacl_graph=shapes(),
+        shacl_graph=vocabulary.shapes,
         inference="none",
         allow_warnings=True,
         advanced=True,
@@ -156,8 +148,8 @@ def _add_demands(graph: Graph, tool: URIRef, ann: ToolAnnotation) -> None:
                 graph.add((t, RD.factors, f))
                 graph.add((f, RD.variable, Literal(factor.variable)))
                 graph.add((f, RD.complexity, _node(factor.complexity)))
-                if factor.base is not None:
-                    graph.add((f, RD.base, Literal(factor.base)))
+                for key, value in factor.fields.items():
+                    graph.add((f, RD[key], _node(value)))
 
 
 def _child(base: str, *parts: object) -> URIRef:

@@ -1,8 +1,8 @@
 """The vocabularies an annotation is checked against: resource demand (rd:) and the document's domain vocabularies.
 
-rd: is a fixed release (`--resource-demand-vocabulary`, default RD_VERSION), downloaded once into the user's cache.
-Domain vocabularies (file formats, domain measures such as eo:PixelCount) are the document's own `$schemas`, which
-cwltool loads for its format checks anyway.
+rd: is a fixed release (`--resource-demand-vocabulary`, default RD_VERSION), downloaded once into the user's cache,
+with its SHACL shapes, the rules of an annotation, next to it. Domain vocabularies (file formats, domain measures
+such as eo:PixelCount) are the document's own `$schemas`, which cwltool loads for its format checks anyway.
 """
 
 from __future__ import annotations
@@ -11,11 +11,12 @@ import re
 from collections.abc import Iterable, Mapping
 from functools import cache
 from typing import TYPE_CHECKING
+from urllib.parse import urljoin
 
 import httpx
 from rdflib import Graph, Namespace, URIRef
 
-from sos_cwl.core.cache import cached
+from sos_cwl.core.cache import cached, is_release
 
 if TYPE_CHECKING:  # annotations imports RD from here
     from .annotations import Factor, Term
@@ -24,11 +25,12 @@ BASE = "https://dfg-sos.github.io/ontologies/"
 RD = Namespace(BASE + "resource-demand#")
 CWL = Namespace("https://w3id.org/cwl/cwl#")
 
-RD_VERSION = "1.5.0"  # factors with rd:base (1.4.0), rd:Aggregation (1.5.0)
+RD_VERSION = "1.7.0"  # rd:Aggregation (1.5.0), rd:Polynomial (1.6.0), shapes (1.7.0)
+SHAPES = "resource-demand-shapes.ttl"  # next to the vocabulary
 
 
 class VocabularyError(Exception):
-    """The rd vocabulary cannot be loaded."""
+    """The rd vocabulary or its shapes cannot be loaded."""
 
 
 def release_url(version: str) -> str:
@@ -39,21 +41,35 @@ def release_url(version: str) -> str:
 def rd_graph(source: str = RD_VERSION) -> Graph:
     """The rd vocabulary: a release version (downloaded once, then read from the cache), or the URL or path of an
     unreleased file (read every time)."""
+    return _parse(source, _url(source))
+
+
+@cache
+def rd_shapes(source: str = RD_VERSION) -> Graph:
+    """The SHACL shapes of the rd vocabulary, from the same folder."""
+    return _parse(source, urljoin(_url(source), SHAPES))
+
+
+def _url(source: str) -> str:
+    return release_url(source) if re.fullmatch(r"\d+\.\d+\.\d+", source) else source
+
+
+def _parse(source: str, url: str) -> Graph:
     graph = Graph()
     try:
-        if re.fullmatch(r"\d+\.\d+\.\d+", source):
-            graph.parse(cached(release_url(source)), format="xml")
-        else:
-            graph.parse(source)
+        graph.parse(cached(url) if is_release(url) else url)
     except (OSError, httpx.HTTPError, ValueError) as exc:
         raise VocabularyError(f"cannot load the resource demand vocabulary {source}: {exc}") from exc
     return graph
 
 
 class Vocabulary:
-    """rd merged with the domain vocabularies, with the lookups the annotation needs."""
+    """rd merged with the domain vocabularies, with the lookups the annotation needs, and the shapes of rd."""
 
-    def __init__(self, rd: Graph, domain: Iterable[Graph] = (), prefixes: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self, rd: Graph, shapes: Graph, domain: Iterable[Graph] = (), prefixes: Mapping[str, str] | None = None
+    ) -> None:
+        self.shapes = shapes
         self.graph = Graph()
         self.graph += rd
         for graph in domain:
@@ -61,6 +77,13 @@ class Vocabulary:
         self.prefixes = {"rd": str(RD), **(prefixes or {})}  # for display: `eo:PixelCount`
         for prefix, ns in self.prefixes.items():
             self.graph.bind(prefix, ns)
+
+    @classmethod
+    def load(
+        cls, rd: str = RD_VERSION, domain: Iterable[Graph] = (), prefixes: Mapping[str, str] | None = None
+    ) -> Vocabulary:
+        """rd and its shapes from a release version, or the URL or path of an unreleased file."""
+        return cls(rd_graph(rd), rd_shapes(rd), domain, prefixes)
 
     def big_o(self, terms: Iterable[Term]) -> str:
         """A demand in Big O notation, e.g. `O(n + d^2)`, from the rd:bigO of its complexity classes.
@@ -81,13 +104,20 @@ class Vocabulary:
     def _factor_text(self, factor: Factor) -> str:
         """`rd:Linearithmic` on `area` -> `area log area` (the vocabulary's `O(n log n)` with n replaced).
 
-        rd:Exponential's `O(2^n)` is for the default base: a factor with rd:base 4 gives `4^d`."""
+        rd:Exponential's `O(2^n)` is for the default base: a factor with base 4 gives `4^d`. rd:Polynomial's
+        `O(n^k)` takes the factor's exponent."""
         value = self.graph.value(URIRef(factor.complexity), RD.bigO)
         inner = str(value or "O(?)").removeprefix("O(").removesuffix(")")
         if factor.base is not None and inner.startswith("2^"):
-            whole = isinstance(factor.base, float) and factor.base.is_integer()
-            inner = f"{int(factor.base) if whole else factor.base}^{inner.removeprefix('2^')}"
+            inner = f"{self._number(factor.base)}^{inner.removeprefix('2^')}"
+        if factor.exponent is not None:
+            inner = re.sub(r"\bk\b", self._number(factor.exponent), inner)
         return re.sub(r"\bn\b", factor.variable, inner)
+
+    @staticmethod
+    def _number(value: object) -> str:
+        """`4.0` as `4`; anything else as written."""
+        return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
 
     def qname(self, iri: str) -> str:
         """`eo:PixelCount` for a namespace of the document, else the IRI itself."""

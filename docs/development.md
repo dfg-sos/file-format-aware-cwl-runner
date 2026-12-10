@@ -4,7 +4,7 @@
 ```
 src/sos_cwl/core/                           the core: CLIs, hooks into cwltool, run trace; knows no extension
 src/sos_cwl/extensions/format_validation/   File Format Service client, runtime validation, format lint
-src/sos_cwl/extensions/resource_demand/     annotations, SHACL shapes, Big O, demand records, probes
+src/sos_cwl/extensions/resource_demand/     annotations, SHACL validation, Big O, demand records, probes
 tests/core/                                 the hooks (with a recording extension), the trace
 tests/format_validation/                    one folder per extension, with its own fixtures
 tests/resource_demand/
