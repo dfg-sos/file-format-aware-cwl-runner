@@ -11,7 +11,7 @@ from rdflib import Namespace
 
 from sos_cwl.core.cli import runner
 from sos_cwl.core.extension import Extension, Verdict
-from sos_cwl.extensions.resource_demand import Document, ResourceDemandExtension
+from sos_cwl.extensions.resource_demand import Document, Factor, ResourceDemandExtension
 from sos_cwl.extensions.resource_demand.annotations import Port, Variable
 from sos_cwl.extensions.resource_demand.measure_factory import MeasureFactory
 from sos_cwl.extensions.resource_demand.measures import AggregatedMeasure, Aggregation, DirectMeasure, Measurement
@@ -69,6 +69,11 @@ def test_base_is_recorded_only_when_given(tmp_path):
         [{"variable": "d", "complexity": str(RD.Exponential), "base": 4}],
     ]
     assert record["demands"]["ram"] == [[]]
+
+
+def test_a_factor_is_recorded_with_the_parameter_of_its_class():
+    factor = Factor("n", str(RD.Polynomial), {"exponent": 1.5})
+    assert factor.as_record() == {"variable": "n", "complexity": str(RD.Polynomial), "exponent": 1.5}
 
 
 class Rejecting(Extension):

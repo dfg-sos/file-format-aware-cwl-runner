@@ -28,7 +28,7 @@ def test_symbol_required(check):
 
 def test_symbol_must_be_a_name(check):
     tool = make_tool({"mask": raster({"symbol": "2n", "measure": "eo:PixelCount"})}, ram=[term(factor("2n"))])
-    assert any("symbol 2n must be a name" in m for m in messages(check(tool)))
+    assert any("needs one symbol, a name matching" in m for m in messages(check(tool)))
 
 
 def test_measure_required(check):
@@ -38,7 +38,7 @@ def test_measure_required(check):
 
 def test_measure_with_undeclared_prefix_is_not_an_iri(check):
     tool = make_tool({"mask": raster({"symbol": "n", "measure": "PixelCount"})}, ram=[term(factor("n"))])
-    assert any(m.startswith("measure PixelCount is not an IRI") for m in messages(check(tool)))
+    assert any(m.startswith("a complexity variable needs one measure, the IRI") for m in messages(check(tool)))
 
 
 @pytest.mark.parametrize("measure", ["rd:Measure", "rd:Linear", "eo:GeoTIFF", "rd:Nonsense"])
@@ -100,7 +100,7 @@ def test_file_measure_on_number(check):
         {"k": {"type": "int", "rd:complexityVariables": [{"symbol": "b", "measure": "rd:FileSize"}]}},
         time=[term(factor("b"))],
     )
-    assert "measure rd:FileSize needs a File input (or an array of Files), not int" in messages(check(tool))
+    assert "measure rd:FileSize needs a File input or an array of Files, not int" in messages(check(tool))
 
 
 def test_format_measure_needs_format(check):
@@ -159,25 +159,23 @@ def test_aggregation(check, measure, fields):
 def test_aggregation_needed_without_default(check):
     tool = make_tool(rasters("eo:BandCount"), time=[term(factor("n"))])
     assert messages(check(tool)) == [
-        "measure eo:BandCount has no default aggregation: on an array of Files, add one, e.g. aggregation: rd:Max"
+        "measure eo:BandCount has no default aggregation: on an array of Files, state one, e.g. aggregation: rd:Max"
     ]
 
 
 def test_aggregation_must_be_an_aggregation(check):
     tool = make_tool(rasters("eo:PixelCount", aggregation="rd:Linear"), time=[term(factor("n"))])
-    assert messages(check(tool)) == [
-        "aggregation rd:Linear is not a rd:Aggregation: use rd:Sum, rd:Max, rd:Mean or rd:Median"
-    ]
+    assert messages(check(tool)) == ["aggregation rd:Linear is not a rd:Aggregation, e.g. rd:Sum or rd:Max"]
 
 
 def test_aggregation_only_on_arrays_of_files(check):
     tool = make_tool({"mask": raster({**PIXELS, "aggregation": "rd:Sum"})}, time=[term(factor("n"))])
-    assert messages(check(tool)) == ["aggregation is only for an input that is an array of Files (File[])"]
+    assert messages(check(tool)) == ["aggregation is only allowed on an input that is an array of Files (File[])"]
 
 
 def test_no_aggregation_of_the_whole_array(check):
     tool = make_tool(rasters("rd:ArrayLength", aggregation="rd:Sum"), time=[term(factor("n"))])
-    assert messages(check(tool)) == ["measure rd:ArrayLength is taken from the whole array: no aggregation"]
+    assert messages(check(tool)) == ["measure rd:ArrayLength is not taken per File: no aggregation"]
 
 
 # ---- demands
@@ -205,7 +203,7 @@ def test_complexity_must_be_a_complexity_class(check, complexity):
 
 def test_complexity_without_prefix(check):
     tool = make_tool({"mask": raster(PIXELS)}, ram=[term(factor("n", "linear"))])
-    assert any(m.startswith("complexity linear is not an IRI") for m in messages(check(tool)))
+    assert any(m.startswith("a factor needs one complexity, the IRI") for m in messages(check(tool)))
 
 
 def test_term_must_map_symbols_to_complexities(check):
@@ -255,16 +253,42 @@ def test_base_only_with_exponential(check):
 
 def test_factor_mapping_needs_a_complexity(check):
     tool = make_tool({"mask": raster(PIXELS)}, time=[{"n": {"base": 4}}, term(factor("n"))])
-    assert messages(check(tool)) == [
-        "rd:timeDemand[0]: factor n must be a mapping {complexity, base}: needs a complexity"
-    ]
+    assert messages(check(tool)) == ["rd:timeDemand[0]: factor n needs a complexity"]
 
 
 def test_factor_mapping_unexpected_key(check):
     tool = make_tool({"mask": raster(PIXELS)}, time=[exponential(base=4, offset=1), term(factor("n"))])
+    assert messages(check(tool)) == ["unexpected key 'offset'"]
+
+
+# ---- exponent of rd:Polynomial
+
+
+def polynomial(**fields) -> dict:
+    return {"n": {"complexity": "rd:Polynomial", **fields}}
+
+
+@pytest.mark.parametrize("exponent", [1.5, 0.5, 0, 3])
+def test_exponent_of_polynomial(check, exponent):
+    assert check(make_tool({"mask": raster(PIXELS)}, time=[polynomial(exponent=exponent)])) == []
+
+
+@pytest.mark.parametrize("exponent", [-1, -0.5, "1.5"])
+def test_exponent_must_be_a_number_of_at_least_zero(check, exponent):
+    tool = make_tool({"mask": raster(PIXELS)}, time=[polynomial(exponent=exponent)])
+    assert any("must be a number of at least 0" in m for m in messages(check(tool), "error"))
+
+
+def test_polynomial_needs_an_exponent(check):
+    tool = make_tool({"mask": raster(PIXELS)}, time=[polynomial()])
     assert messages(check(tool)) == [
-        "rd:timeDemand[0]: factor n must be a mapping {complexity, base}: unexpected key 'offset'"
+        "rd:Polynomial needs an exponent, e.g. {n: {complexity: rd:Polynomial, exponent: 1.5}}"
     ]
+
+
+def test_exponent_only_with_polynomial(check):
+    tool = make_tool({"mask": raster(PIXELS)}, time=[{"n": {"complexity": "rd:Linear", "exponent": 2}}])
+    assert messages(check(tool)) == ["exponent is only allowed with rd:Polynomial, not with rd:Linear"]
 
 
 # ---- structure (before SHACL)
